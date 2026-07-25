@@ -1006,7 +1006,6 @@ const RepairPage = ({ nav }: { nav: (p: Page) => void }) => {
 
     function triggerMockAiService() {
       const device = newTicket.deviceName.toLowerCase();
-      const prob = newTicket.problemDescription.toLowerCase();
       let recommendation = "Check cables, ports, power source, and visible physical damage. Safety: Disconnect power source before opening.";
       let difficulty = "medium";
       let cost = 12.00;
