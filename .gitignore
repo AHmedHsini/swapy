@@ -17,3 +17,7 @@ __pycache__/
 
 # Generated Prisma engines can be large in some environments.
 prisma/dev.db
+
+# Internal design documents
+docs/ADEM.md
+docs/mock_users.txt

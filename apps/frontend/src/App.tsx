@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, useEffect, type FormEvent, type ReactNode } from "react";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell,
@@ -26,6 +26,20 @@ type AuthSession = {
   tokenType: "Bearer";
   user: AuthUser;
 };
+
+interface RepairTicket {
+  id: string;
+  userId: string;
+  deviceName: string;
+  problemDescription: string;
+  aiRecommendation: string;
+  repairDifficulty: string;
+  estimatedRepairCost: number;
+  estimatedResaleValue: number;
+  estimatedReplacementCost: number;
+  status: string;
+  createdAt: string;
+}
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:4000/api";
 const AUTH_STORAGE_KEY = "swapy-campus-session";
@@ -961,9 +975,120 @@ const ProductPage = ({ nav }: { nav: (p: Page) => void }) => {
 
 // ─── 6. AI REPAIR ASSISTANT ───────────────────────────────────────────────
 
-const RepairPage = ({ nav }: { nav: (p: Page) => void }) => {
+const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSession }) => {
   const [input, setInput] = useState("");
   const [msgs, setMsgs] = useState(chatHistory);
+  const [repairTickets, setRepairTickets] = useState<RepairTicket[]>([]);
+  const [newTicket, setNewTicket] = useState({ deviceName: "", problemDescription: "" });
+
+  useEffect(() => {
+    const fetchTickets = async () => {
+      try {
+        const params = new URLSearchParams();
+        if (session.user.role === "STUDENT") {
+          params.set("userId", session.user.id);
+        }
+        const url = `${API_BASE_URL}/repair/tickets${params.toString() ? `?${params}` : ""}`;
+        const response = await fetch(url);
+        if (response.ok) {
+          const data = await response.json();
+          setRepairTickets(data);
+        }
+      } catch {
+        // Backend offline — tickets will be created locally
+      }
+    };
+    fetchTickets();
+  }, [session]);
+
+  const handleAddTicket = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newTicket.deviceName || !newTicket.problemDescription) return;
+    try {
+      const response = await fetch(`${API_BASE_URL}/repair/tickets`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: session.user.id,
+          deviceName: newTicket.deviceName,
+          problemDescription: newTicket.problemDescription,
+        }),
+      });
+      if (response.ok) {
+        const savedTicket = await response.json();
+        setRepairTickets([savedTicket, ...repairTickets]);
+      } else {
+        triggerMockAiService();
+      }
+    } catch {
+      triggerMockAiService();
+    }
+
+    function triggerMockAiService() {
+      const device = newTicket.deviceName.toLowerCase();
+      let recommendation = "Check cables, ports, power source, and visible physical damage. Safety: Disconnect power source before opening.";
+      let difficulty = "medium";
+      let cost = 12.00;
+      let resale = 45.00;
+      let replacement = 120.00;
+
+      if (device.includes("arduino") || device.includes("board")) {
+        recommendation = "Try another USB data cable and port. Check if it appears in the device manager. Safety: Avoid short circuits.";
+        difficulty = "low";
+        cost = 5.00; resale = 15.00; replacement = 30.00;
+      } else if (device.includes("iphone") || device.includes("phone") || device.includes("screen")) {
+        recommendation = "Verify if touch digitizer functions. Remove screen cautiously using suction cup. Safety: Beware of swollen battery or glass fragments.";
+        difficulty = "high";
+        cost = 55.00; resale = 220.00; replacement = 699.00;
+      } else if (device.includes("laptop") || device.includes("macbook")) {
+        recommendation = "Clean dust from vents while powered off. Verify thermal paste application. Safety: Disconnect the battery terminal immediately after opening.";
+        difficulty = "high";
+        cost = 45.00; resale = 420.00; replacement = 999.00;
+      }
+
+      const ticket: RepairTicket = {
+        id: "t_" + Date.now(),
+        userId: "u1",
+        deviceName: newTicket.deviceName,
+        problemDescription: newTicket.problemDescription,
+        aiRecommendation: recommendation,
+        repairDifficulty: difficulty,
+        estimatedRepairCost: cost,
+        estimatedResaleValue: resale,
+        estimatedReplacementCost: replacement,
+        status: "AI_RECOMMENDED",
+        createdAt: new Date().toISOString(),
+      };
+      setRepairTickets([ticket, ...repairTickets]);
+    }
+    setNewTicket({ deviceName: "", problemDescription: "" });
+  };
+
+  const handleCancelTicket = async (id: string) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/repair/tickets/${id}`, { method: "DELETE" });
+      if (response.ok) {
+        setRepairTickets(prev => prev.map(t => t.id === id ? { ...t, status: "CANCELLED" } : t));
+      }
+    } catch {
+      setRepairTickets(prev => prev.map(t => t.id === id ? { ...t, status: "CANCELLED" } : t));
+    }
+  };
+
+  const handleUpdateStatus = async (id: string, status: string) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/repair/tickets/${id}/status`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status }),
+      });
+      if (response.ok) {
+        setRepairTickets(prev => prev.map(t => t.id === id ? { ...t, status } : t));
+      }
+    } catch {
+      setRepairTickets(prev => prev.map(t => t.id === id ? { ...t, status } : t));
+    }
+  };
 
   const send = () => {
     if (!input.trim()) return;
@@ -1059,6 +1184,120 @@ const RepairPage = ({ nav }: { nav: (p: Page) => void }) => {
             </div>
           </div>
         </Card>
+      </div>
+
+      {/* Repair Tickets Section */}
+      <div className="mt-6">
+        <h3 className="text-lg font-bold text-white mb-4">Repair Tickets</h3>
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Submit Ticket Form */}
+          <Card className="p-4">
+            <p className="text-white text-sm font-semibold mb-3">Diagnose Device</p>
+            <form onSubmit={handleAddTicket} className="space-y-3">
+              <div>
+                <label className="text-xs text-slate-400 mb-1 block">Device Name</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Arduino Board / iPhone 12"
+                  value={newTicket.deviceName}
+                  onChange={e => setNewTicket({ ...newTicket, deviceName: e.target.value })}
+                  required
+                  className="w-full bg-[#1E293B] border border-white/[0.08] rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#2EC4C3]/50 transition-colors"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 mb-1 block">Describe the Issue</label>
+                <textarea
+                  rows={4}
+                  placeholder="Explain exactly what is wrong..."
+                  value={newTicket.problemDescription}
+                  onChange={e => setNewTicket({ ...newTicket, problemDescription: e.target.value })}
+                  required
+                  className="w-full bg-[#1E293B] border border-white/[0.08] rounded-xl px-3 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#2EC4C3]/50 transition-colors resize-none"
+                />
+              </div>
+              <button type="submit" className="w-full bg-[#2EC4C3] text-[#0A0F1E] font-bold py-3 rounded-xl text-sm hover:bg-[#2EC4C3]/90 transition-all shadow-[0_0_20px_rgba(46,196,195,0.35)]">
+                Run AI Diagnostic
+              </button>
+            </form>
+          </Card>
+
+          {/* Tickets List */}
+          <div className="lg:col-span-2 space-y-4">
+            {repairTickets.length === 0 ? (
+              <Card className="p-8 text-center">
+                <Wrench size={24} className="text-slate-500 mx-auto mb-2" />
+                <p className="text-slate-400 text-xs">No diagnostic tickets yet. Submit a device above to get started.</p>
+              </Card>
+            ) : (
+              repairTickets.map(ticket => (
+                <Card key={ticket.id} className="p-4">
+                  <div className="flex items-start justify-between mb-2">
+                    <div>
+                      <h4 className="text-white text-sm font-semibold">{ticket.deviceName}</h4>
+                      <span className={`inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full mt-1 ${
+                        ticket.status === "AI_RECOMMENDED" ? "bg-[#8B5CF6]/15 text-[#8B5CF6]" :
+                        ticket.status === "OPEN" ? "bg-[#3B82F6]/15 text-[#3B82F6]" :
+                        ticket.status === "IN_PROGRESS" ? "bg-[#F59E0B]/15 text-[#F59E0B]" :
+                        ticket.status === "RESOLVED" ? "bg-[#10B981]/15 text-[#10B981]" :
+                        "bg-red-500/15 text-red-400"
+                      }`}>
+                        {ticket.status.replace("_", " ")}
+                      </span>
+                    </div>
+                  </div>
+                  <p className="text-slate-300 text-xs mb-2"><strong>Issue:</strong> {ticket.problemDescription}</p>
+                  {ticket.aiRecommendation && (
+                    <div className="bg-[#8B5CF6]/5 border-l-3 border-[#8B5CF6] rounded-xl p-3 mb-3">
+                      <p className="text-[#8B5CF6] text-xs font-semibold mb-1">AI Recommended Procedure</p>
+                      <p className="text-slate-300 text-[11px] leading-relaxed">{ticket.aiRecommendation}</p>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-3 gap-2 mb-3">
+                    <div className="bg-white/[0.03] rounded-xl p-2 text-center border border-white/[0.06]">
+                      <p className="text-[9px] text-slate-400 mb-0.5">Difficulty</p>
+                      <p className={`text-[11px] font-bold ${
+                        ticket.repairDifficulty === "low" ? "text-[#10B981]" :
+                        ticket.repairDifficulty === "high" ? "text-red-400" : "text-[#F59E0B]"
+                      }`}>{ticket.repairDifficulty || "Medium"}</p>
+                    </div>
+                    <div className="bg-white/[0.03] rounded-xl p-2 text-center border border-white/[0.06]">
+                      <p className="text-[9px] text-slate-400 mb-0.5">Repair Cost</p>
+                      <p className="text-[#2EC4C3] text-[11px] font-bold">${ticket.estimatedRepairCost}</p>
+                    </div>
+                    <div className="bg-white/[0.03] rounded-xl p-2 text-center border border-white/[0.06]">
+                      <p className="text-[9px] text-slate-400 mb-0.5">Replacement</p>
+                      <p className="text-white text-[11px] font-bold">${ticket.estimatedReplacementCost}</p>
+                    </div>
+                  </div>
+                  {ticket.status !== "CANCELLED" && ticket.status !== "RESOLVED" && (
+                    <div className="flex items-center gap-2">
+                      <select
+                        value={ticket.status}
+                        onChange={e => handleUpdateStatus(ticket.id, e.target.value)}
+                        className="bg-[#0F172A] border border-white/[0.08] rounded-xl px-3 py-1.5 text-xs text-white outline-none"
+                      >
+                        <option value="OPEN">Open</option>
+                        <option value="AI_RECOMMENDED">AI Recommended</option>
+                        <option value="IN_PROGRESS">In Progress</option>
+                        <option value="RESOLVED">Resolved</option>
+                      </select>
+                      <button
+                        onClick={() => handleCancelTicket(ticket.id)}
+                        className="text-xs text-red-400 border border-red-400/20 px-3 py-1.5 rounded-xl hover:bg-red-400/10 transition-colors"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                  {ticket.createdAt && (
+                    <p className="text-slate-500 text-[10px] mt-2">Created: {new Date(ticket.createdAt).toLocaleDateString()}</p>
+                  )}
+                </Card>
+              ))
+            )}
+          </div>
+        </div>
       </div>
     </AppLayout>
   );
@@ -1411,7 +1650,7 @@ export default function App() {
   if (page === "dashboard") return <DashboardPage nav={nav} />;
   if (page === "marketplace") return <MarketplacePage nav={nav} />;
   if (page === "product") return <ProductPage nav={nav} />;
-  if (page === "repair") return <RepairPage nav={nav} />;
+  if (page === "repair") return <RepairPage nav={nav} session={session} />;
   if (page === "sustainability") return <SustainabilityPage nav={nav} />;
   return <ProfilePage nav={nav} />;
 }
