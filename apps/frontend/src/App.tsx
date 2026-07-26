@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, useEffect, type FormEvent, type ReactNode } from "react";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell,
@@ -975,11 +975,31 @@ const ProductPage = ({ nav }: { nav: (p: Page) => void }) => {
 
 // ─── 6. AI REPAIR ASSISTANT ───────────────────────────────────────────────
 
-const RepairPage = ({ nav }: { nav: (p: Page) => void }) => {
+const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSession }) => {
   const [input, setInput] = useState("");
   const [msgs, setMsgs] = useState(chatHistory);
   const [repairTickets, setRepairTickets] = useState<RepairTicket[]>([]);
   const [newTicket, setNewTicket] = useState({ deviceName: "", problemDescription: "" });
+
+  useEffect(() => {
+    const fetchTickets = async () => {
+      try {
+        const params = new URLSearchParams();
+        if (session.user.role === "STUDENT") {
+          params.set("userId", session.user.id);
+        }
+        const url = `${API_BASE_URL}/repair/tickets${params.toString() ? `?${params}` : ""}`;
+        const response = await fetch(url);
+        if (response.ok) {
+          const data = await response.json();
+          setRepairTickets(data);
+        }
+      } catch {
+        // Backend offline — tickets will be created locally
+      }
+    };
+    fetchTickets();
+  }, [session]);
 
   const handleAddTicket = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -989,7 +1009,7 @@ const RepairPage = ({ nav }: { nav: (p: Page) => void }) => {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userId: "u1",
+          userId: session.user.id,
           deviceName: newTicket.deviceName,
           problemDescription: newTicket.problemDescription,
         }),
@@ -1630,7 +1650,7 @@ export default function App() {
   if (page === "dashboard") return <DashboardPage nav={nav} />;
   if (page === "marketplace") return <MarketplacePage nav={nav} />;
   if (page === "product") return <ProductPage nav={nav} />;
-  if (page === "repair") return <RepairPage nav={nav} />;
+  if (page === "repair") return <RepairPage nav={nav} session={session} />;
   if (page === "sustainability") return <SustainabilityPage nav={nav} />;
   return <ProfilePage nav={nav} />;
 }
