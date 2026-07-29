@@ -1,5 +1,11 @@
 import { useState, useEffect, type FormEvent, type ReactNode } from "react";
 import {
+  MyFeedbackPage, CreateFeedbackPage, FeedbackDetailPage,
+  MyComplaintsPage, CreateComplaintPage, ComplaintDetailPage,
+  AdminComplaintsPage,
+  type UserFeedback, type Complaint,
+} from "./pages/feedback-complaints.js";
+import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell,
 } from "recharts";
@@ -9,10 +15,10 @@ import {
   Award, Zap, Globe, BookOpen, Laptop, Shirt, Filter, Menu, Settings,
   CheckCircle, AlertTriangle, Bookmark, Trophy, Flame, Recycle, Wind,
   DollarSign, Camera, Sparkles, Battery, Plus, Lock, Mail, Eye, EyeOff,
-  BarChart2, ShieldCheck, LogOut,
+  BarChart2, ShieldCheck, LogOut, MessageCircle, Flag, ChevronRight,
 } from "lucide-react";
 
-type Page = "landing" | "login" | "dashboard" | "marketplace" | "product" | "repair" | "sustainability" | "profile";
+type Page = "landing" | "login" | "dashboard" | "marketplace" | "product" | "repair" | "sustainability" | "profile" | "my-feedback" | "create-feedback" | "feedback-detail" | "my-complaints" | "create-complaint" | "complaint-detail" | "admin-complaints";
 type UserRole = "ADMIN" | "STUDENT";
 type AuthUser = {
   id: string;
@@ -134,7 +140,8 @@ const navItems = [
   { icon: Cpu, label: "Tech Hub", page: "marketplace" as Page },
   { icon: Wrench, label: "AI Repair", page: "repair" as Page },
   { icon: Leaf, label: "Sustainability", page: "sustainability" as Page },
-  { icon: Users, label: "Community", page: "dashboard" as Page },
+  { icon: MessageCircle, label: "My Feedback", page: "my-feedback" as Page },
+  { icon: Flag, label: "My Complaints", page: "my-complaints" as Page },
 ];
 
 // ─── SHARED COMPONENTS ─────────────────────────────────────────────────────
@@ -1571,7 +1578,7 @@ const ProfilePage = ({ nav }: { nav: (p: Page) => void }) => {
 
 // ─── MAIN APP ─────────────────────────────────────────────────────────────
 
-const AdminDashboardPage = ({ nav }: { nav: (p: Page) => void }) => (
+const AdminDashboardPage = ({ nav }: { nav: (p: Page) => void; session?: AuthSession }) => (
   <AppLayout active="dashboard" nav={nav} title="Admin Dashboard">
     <div className="mb-5">
       <div className="flex items-center gap-2 mb-2">
@@ -1586,7 +1593,7 @@ const AdminDashboardPage = ({ nav }: { nav: (p: Page) => void }) => (
         { title: "Total Users", value: "4,203", change: "+38 this week", icon: Users, color: "#2EC4C3" },
         { title: "Published Listings", value: "1,248", change: "+74 this week", icon: Package, color: "#3B82F6" },
         { title: "Open Repairs", value: "32", change: "8 urgent", icon: Wrench, color: "#F59E0B" },
-        { title: "Reports", value: "6", change: "Needs review", icon: AlertTriangle, color: "#EC4899" },
+        { title: "Complaints", value: "—", change: "View all", icon: Flag, color: "#EC4899" },
       ].map(({ title, value, change, icon: Icon, color }) => (
         <Card key={title} className="p-4">
           <div className="flex items-center justify-between mb-3">
@@ -1615,15 +1622,19 @@ const AdminDashboardPage = ({ nav }: { nav: (p: Page) => void }) => (
       </Card>
 
       <Card className="p-4">
-        <p className="text-white text-sm font-semibold mb-3">Role Access</p>
+        <p className="text-white text-sm font-semibold mb-3">Quick Access</p>
         <div className="space-y-3">
-          <div className="rounded-xl border border-[#2EC4C3]/20 bg-[#2EC4C3]/10 p-3">
-            <p className="text-xs font-semibold text-[#2EC4C3]">Admin</p>
-            <p className="text-[11px] text-slate-300 mt-1">Can review users, moderate listings, and manage campus activity.</p>
-          </div>
+          <button onClick={() => nav("admin-complaints")} className="w-full flex items-center gap-3 rounded-xl border border-[#EC4899]/20 bg-[#EC4899]/10 p-3 hover:bg-[#EC4899]/20 transition-all">
+            <Flag size={14} className="text-[#EC4899]" />
+            <div className="text-left">
+              <p className="text-xs font-semibold text-[#EC4899]">Complaint Dashboard</p>
+              <p className="text-[11px] text-slate-300 mt-0.5">View, filter and reply to all student complaints</p>
+            </div>
+            <ChevronRight size={14} className="text-slate-400 ml-auto" />
+          </button>
           <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] p-3">
-            <p className="text-xs font-semibold text-white">Student</p>
-            <p className="text-[11px] text-slate-400 mt-1">Can browse, list, swap, repair, and track sustainability impact.</p>
+            <p className="text-xs font-semibold text-white">Role Access</p>
+            <p className="text-[11px] text-slate-400 mt-1">Admin: review users, moderate listings, reply to complaints.</p>
           </div>
         </div>
       </Card>
@@ -1634,6 +1645,8 @@ const AdminDashboardPage = ({ nav }: { nav: (p: Page) => void }) => (
 export default function App() {
   const [page, setPage] = useState<Page>("landing");
   const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
+  const [feedbackCtx, setFeedbackCtx] = useState<UserFeedback | null>(null);
+  const [complaintCtx, setComplaintCtx] = useState<Complaint | null>(null);
   const nav = (p: Page) => setPage(p);
   const isProtectedPage = page !== "landing" && page !== "login";
 
@@ -1646,11 +1659,18 @@ export default function App() {
   if (page === "landing") return <LandingPage nav={nav} />;
   if (page === "login") return <LoginPage nav={nav} onAuthSuccess={handleAuthSuccess} />;
   if (isProtectedPage && !session) return <LoginPage nav={nav} onAuthSuccess={handleAuthSuccess} />;
-  if (page === "dashboard" && session?.user.role === "ADMIN") return <AdminDashboardPage nav={nav} />;
+  if (page === "dashboard" && session?.user.role === "ADMIN") return <AdminDashboardPage nav={nav} session={session} />;
   if (page === "dashboard") return <DashboardPage nav={nav} />;
   if (page === "marketplace") return <MarketplacePage nav={nav} />;
   if (page === "product") return <ProductPage nav={nav} />;
-  if (page === "repair") return <RepairPage nav={nav} session={session} />;
+  if (page === "repair") return <RepairPage nav={nav} session={session!} />;
   if (page === "sustainability") return <SustainabilityPage nav={nav} />;
+  if (page === "my-feedback") return <MyFeedbackPage nav={nav} session={session!} onViewDetail={(fb) => { setFeedbackCtx(fb); nav("feedback-detail"); }} />;
+  if (page === "create-feedback") return <CreateFeedbackPage nav={nav} session={session!} />;
+  if (page === "feedback-detail") return <FeedbackDetailPage nav={nav} session={session!} feedback={feedbackCtx} onCreateComplaint={(fb) => { setFeedbackCtx(fb); nav("create-complaint"); }} />;
+  if (page === "my-complaints") return <MyComplaintsPage nav={nav} session={session!} onViewDetail={(c) => { setComplaintCtx(c); nav("complaint-detail"); }} />;
+  if (page === "create-complaint") return <CreateComplaintPage nav={nav} session={session!} feedback={feedbackCtx} />;
+  if (page === "complaint-detail") return <ComplaintDetailPage nav={nav} session={session!} complaint={complaintCtx} />;
+  if (page === "admin-complaints") return <AdminComplaintsPage nav={nav} session={session!} onViewDetail={(c) => { setComplaintCtx(c); nav("complaint-detail"); }} />;
   return <ProfilePage nav={nav} />;
 }

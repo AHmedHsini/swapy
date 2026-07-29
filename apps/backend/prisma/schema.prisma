@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["driverAdapters"]
 }
 
 datasource db {
@@ -82,6 +83,12 @@ enum TrustRiskLevel {
   HIGH
 }
 
+enum ComplaintStatus {
+  PENDING
+  SEEN
+  ANSWERED
+}
+
 model User {
   id              String   @id @default(cuid())
   firstName       String   @db.VarChar(80)
@@ -104,6 +111,9 @@ model User {
   trustScoreSnapshots   TrustScoreSnapshot[]
   recommendationEvents  RecommendationEvent[]
   impactEvents          SustainabilityImpactEvent[]
+  sentFeedbacks         UserFeedback[]                @relation("FeedbackSender")
+  receivedFeedbacks     UserFeedback[]                @relation("FeedbackReceiver")
+  complaints            Complaint[]
 
   @@index([campus])
   @@map("users")
@@ -209,6 +219,7 @@ model MarketplaceTransaction {
   owner          User                        @relation("OwnerTransactions", fields: [ownerId], references: [id], onDelete: Cascade)
   offeredListing Listing?                    @relation("OfferedListingTransactions", fields: [offeredListingId], references: [id], onDelete: SetNull)
   impactEvents   SustainabilityImpactEvent[]
+  userFeedbacks  UserFeedback[]
 
   @@index([listingId])
   @@index([requesterId])
@@ -272,3 +283,44 @@ model SustainabilityImpactEvent {
   @@map("sustainability_impact_events")
 }
 
+
+model UserFeedback {
+  id            String   @id @default(cuid())
+  transactionId String
+  senderId      String
+  receiverId    String
+  rating        Int
+  comment       String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  transaction MarketplaceTransaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  sender      User                   @relation("FeedbackSender", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver    User                   @relation("FeedbackReceiver", fields: [receiverId], references: [id], onDelete: Cascade)
+  complaint   Complaint?
+
+  @@unique([transactionId, senderId])
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([transactionId])
+  @@map("user_feedback")
+}
+
+model Complaint {
+  id           String          @id @default(cuid())
+  feedbackId   String          @unique
+  userId       String
+  subject      String          @db.VarChar(255)
+  description  String
+  status       ComplaintStatus @default(PENDING)
+  adminReply   String?
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  feedback UserFeedback @relation(fields: [feedbackId], references: [id], onDelete: Cascade)
+  user     User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([status])
+  @@map("complaints")
+}

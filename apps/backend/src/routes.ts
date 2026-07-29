@@ -1,6 +1,8 @@
 import { Router } from "express";
 
 import { authRouter } from "./modules/auth/auth.router.js";
+import { complaintRouter } from "./modules/complaint/complaint.router.js";
+import { feedbackRouter } from "./modules/feedback/feedback.router.js";
 import { healthRouter } from "./modules/health/health.router.js";
 import { marketplaceRouter } from "./modules/marketplace/marketplace.router.js";
 import { repairRouter } from "./modules/repair/repair.router.js";
@@ -15,4 +17,9 @@ routes.use("/users", usersRouter);
 routes.use("/marketplace", marketplaceRouter);
 routes.use("/repair", repairRouter);
 routes.use("/sustainability", sustainabilityRouter);
+routes.use("/feedback", feedbackRouter);
+routes.use("/complaints", complaintRouter);
+
+// Admin complaint aliases — convenience routes under /admin namespace
+routes.use("/admin/complaints", complaintRouter);
 
