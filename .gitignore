@@ -21,3 +21,6 @@ prisma/dev.db
 # Internal design documents
 docs/ADEM.md
 docs/mock_users.txt
+
+# Local Claude Code guidance file
+CLAUDE.md

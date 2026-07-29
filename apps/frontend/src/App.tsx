@@ -39,6 +39,12 @@ interface RepairTicket {
   estimatedReplacementCost: number;
   status: string;
   createdAt: string;
+  user?: {
+    id: string;
+    firstName: string;
+    lastName: string;
+    email: string;
+  };
 }
 
 const API_BASE_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:4000/api";
@@ -989,7 +995,9 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
           params.set("userId", session.user.id);
         }
         const url = `${API_BASE_URL}/repair/tickets${params.toString() ? `?${params}` : ""}`;
-        const response = await fetch(url);
+        const response = await fetch(url, {
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+        });
         if (response.ok) {
           const data = await response.json();
           setRepairTickets(data);
@@ -1007,9 +1015,11 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
     try {
       const response = await fetch(`${API_BASE_URL}/repair/tickets`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.accessToken}`,
+        },
         body: JSON.stringify({
-          userId: session.user.id,
           deviceName: newTicket.deviceName,
           problemDescription: newTicket.problemDescription,
         }),
@@ -1066,7 +1076,10 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
 
   const handleCancelTicket = async (id: string) => {
     try {
-      const response = await fetch(`${API_BASE_URL}/repair/tickets/${id}`, { method: "DELETE" });
+      const response = await fetch(`${API_BASE_URL}/repair/tickets/${id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      });
       if (response.ok) {
         setRepairTickets(prev => prev.map(t => t.id === id ? { ...t, status: "CANCELLED" } : t));
       }
@@ -1079,7 +1092,10 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
     try {
       const response = await fetch(`${API_BASE_URL}/repair/tickets/${id}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.accessToken}`,
+        },
         body: JSON.stringify({ status }),
       });
       if (response.ok) {
@@ -1246,6 +1262,12 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
                       </span>
                     </div>
                   </div>
+                  {session.user.role === "ADMIN" && ticket.user && (
+                    <p className="text-slate-400 text-[11px] mb-2 flex items-center gap-1">
+                      <Users size={11} className="text-slate-500" />
+                      Submitted by {ticket.user.firstName} {ticket.user.lastName} ({ticket.user.email})
+                    </p>
+                  )}
                   <p className="text-slate-300 text-xs mb-2"><strong>Issue:</strong> {ticket.problemDescription}</p>
                   {ticket.aiRecommendation && (
                     <div className="bg-[#8B5CF6]/5 border-l-3 border-[#8B5CF6] rounded-xl p-3 mb-3">
@@ -1650,7 +1672,10 @@ export default function App() {
   if (page === "dashboard") return <DashboardPage nav={nav} />;
   if (page === "marketplace") return <MarketplacePage nav={nav} />;
   if (page === "product") return <ProductPage nav={nav} />;
-  if (page === "repair") return <RepairPage nav={nav} session={session} />;
+  if (page === "repair") {
+    if (!session) return <LoginPage nav={nav} onAuthSuccess={handleAuthSuccess} />;
+    return <RepairPage nav={nav} session={session} />;
+  }
   if (page === "sustainability") return <SustainabilityPage nav={nav} />;
   return <ProfilePage nav={nav} />;
 }

@@ -6,7 +6,6 @@ export const idParamsSchema = z.object({
 });
 
 export const submitRepairTicketSchema = z.object({
-  userId: z.string().min(1),
   deviceName: z.string().trim().min(2).max(160),
   problemDescription: z.string().trim().min(10)
 });
