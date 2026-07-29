@@ -1,0 +1,15 @@
+feat: Sprint 1 - Feedback and Complaint system
+
+- Add UserFeedback model with transaction-linked feedback
+- Add Complaint model with status workflow (PENDING/SEEN/ANSWERED)
+- Add ComplaintStatus enum to Prisma schema
+- Add requireAuth/requireRole JWT middleware
+- Add feedback module: create, sent, received, detail, user search, my-transactions
+- Add complaint module: create, my complaints, detail, admin dashboard
+- Add admin routes: list all, mark seen, reply
+- Use Node.js pg driver adapter to bypass Prisma native engine issue on Windows
+- Update frontend: transaction dropdown replaces manual TX ID input
+- Add back buttons on all feedback/complaint pages
+- Add complaint auto-link from feedback detail page
+- Add 42 passing tests covering all endpoints and workflows
+- Update docker-compose to use POSTGRES_HOST_AUTH_METHOD=trust on port 5433
