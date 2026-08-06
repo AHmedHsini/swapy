@@ -75,6 +75,17 @@ const clearStoredSession = () => {
   window.location.reload();
 };
 
+const formatApiError = (data: { error?: { message?: string; details?: { fieldErrors?: Record<string, string[]> } } } | null) => {
+  const fieldErrors = data?.error?.details?.fieldErrors;
+  if (fieldErrors) {
+    const messages = Object.entries(fieldErrors).flatMap(([field, errors]) =>
+      (errors ?? []).map((message) => `${field}: ${message}`),
+    );
+    if (messages.length > 0) return messages.join(" · ");
+  }
+  return data?.error?.message ?? "Request failed";
+};
+
 const apiRequest = async <T,>(path: string, body: unknown): Promise<T> => {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     method: "POST",
@@ -83,7 +94,7 @@ const apiRequest = async <T,>(path: string, body: unknown): Promise<T> => {
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
-    throw new Error(data?.error?.message ?? "Request failed");
+    throw new Error(formatApiError(data));
   }
   return data as T;
 };
@@ -605,11 +616,12 @@ const LoginPage = ({ nav, onAuthSuccess }: { nav: (p: Page) => void; onAuthSucce
               <label className="text-xs text-slate-400 mb-1 block">Password</label>
               <div className="relative">
                 <Lock size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input type={showPw ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Password" className="w-full bg-[#1E293B] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#2EC4C3]/50 transition-colors" />
+                <input type={showPw ? "text" : "password"} value={password} onChange={(e) => setPassword(e.target.value)} placeholder={tab === "register" ? "At least 8 characters" : "Password"} minLength={tab === "register" ? 8 : 1} required className="w-full bg-[#1E293B] border border-white/[0.08] rounded-xl pl-9 pr-9 py-2.5 text-sm text-white placeholder:text-slate-500 outline-none focus:border-[#2EC4C3]/50 transition-colors" />
                 <button type="button" onClick={() => setShowPw(!showPw)} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white transition-colors">
                   {showPw ? <EyeOff size={13} /> : <Eye size={13} />}
                 </button>
               </div>
+              {tab === "register" && <p className="mt-1 text-[11px] text-slate-500">Password must be at least 8 characters.</p>}
             </div>
             {tab === "register" && (
               <div>
@@ -630,6 +642,14 @@ const LoginPage = ({ nav, onAuthSuccess }: { nav: (p: Page) => void; onAuthSucce
               {isSubmitting ? "Please wait..." : tab === "login" ? "Sign In" : "Create Account"}
             </button>
           </form>
+
+          {tab === "login" && (
+            <div className="mt-4 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-[11px] text-slate-400 space-y-1">
+              <p className="text-slate-300 font-medium">Demo accounts</p>
+              <p>student1@gmail.com / student@1</p>
+              <p>admin@gmail.com / admin@2026</p>
+            </div>
+          )}
 
           <p className="text-center text-xs text-slate-500 mt-5">
             {tab === "login" ? "New to Swapy? " : "Already have an account? "}
