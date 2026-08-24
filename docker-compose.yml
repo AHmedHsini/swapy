@@ -7,6 +7,7 @@ services:
       POSTGRES_DB: swapy
       POSTGRES_USER: swapy
       POSTGRES_PASSWORD: swapy_password
+      POSTGRES_HOST_AUTH_METHOD: trust
     ports:
       - "5439:5432"
     volumes:
@@ -19,4 +20,3 @@ services:
 
 volumes:
   swapy_postgres_data:
-
