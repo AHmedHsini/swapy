@@ -20,6 +20,29 @@ function slugify(value: string) {
     .replace(/^-|-$/g, "");
 }
 
+const publicUserSelect = {
+  id: true,
+  firstName: true,
+  lastName: true,
+  email: true,
+  imageUrl: true,
+  campus: true,
+  reputationScore: true,
+  totalPoints: true,
+  role: true
+} as const;
+
+const listingInclude = {
+  category: true,
+  owner: { select: publicUserSelect }
+} as const;
+
+const transactionInclude = {
+  listing: { include: { category: true } },
+  requester: { select: publicUserSelect },
+  owner: { select: publicUserSelect }
+} as const;
+
 export class MarketplaceService {
   async createCategory(input: CreateCategoryInput) {
     const slug = slugify(input.name);
@@ -52,7 +75,7 @@ export class MarketplaceService {
         ...input,
         price: input.price === undefined ? undefined : new Prisma.Decimal(input.price)
       },
-      include: { category: true, owner: true }
+      include: listingInclude
     });
   }
 
@@ -72,7 +95,7 @@ export class MarketplaceService {
 
     return prisma.listing.findMany({
       where,
-      include: { category: true, owner: true },
+      include: listingInclude,
       orderBy: { createdAt: "desc" }
     });
   }
@@ -80,7 +103,7 @@ export class MarketplaceService {
   async getListing(id: string) {
     const listing = await prisma.listing.findFirst({
       where: { id, status: { not: ListingStatus.DELETED } },
-      include: { category: true, owner: true, feedbacks: true }
+      include: { ...listingInclude, feedbacks: true }
     });
     if (!listing) {
       throw new HttpError(404, "Listing not found");
@@ -101,7 +124,7 @@ export class MarketplaceService {
         ...input,
         price: input.price === undefined ? undefined : input.price === null ? null : new Prisma.Decimal(input.price)
       },
-      include: { category: true, owner: true }
+      include: listingInclude
     });
   }
 
@@ -185,22 +208,14 @@ export class MarketplaceService {
         scheduledLocation: input.scheduledLocation || null,
         status: TransactionStatus.REQUESTED
       },
-      include: {
-        listing: { include: { category: true } },
-        requester: true,
-        owner: true
-      }
+      include: transactionInclude
     });
   }
 
   async getTransaction(id: string) {
     const transaction = await prisma.marketplaceTransaction.findUnique({
       where: { id },
-      include: {
-        listing: { include: { category: true } },
-        requester: true,
-        owner: true
-      }
+      include: transactionInclude
     });
 
     if (!transaction) {
@@ -221,11 +236,7 @@ export class MarketplaceService {
       return prisma.marketplaceTransaction.update({
         where: { id },
         data: { status },
-        include: {
-          listing: { include: { category: true } },
-          requester: true,
-          owner: true
-        }
+        include: transactionInclude
       });
     }
 
@@ -265,11 +276,7 @@ export class MarketplaceService {
           status: TransactionStatus.COMPLETED,
           completedAt: new Date()
         },
-        include: {
-          listing: { include: { category: true } },
-          requester: true,
-          owner: true
-        }
+        include: transactionInclude
       });
 
       // 2. Update listing status
@@ -346,11 +353,7 @@ export class MarketplaceService {
 
     return prisma.marketplaceTransaction.findMany({
       where,
-      include: {
-        listing: { include: { category: true } },
-        requester: true,
-        owner: true
-      },
+      include: transactionInclude,
       orderBy: { createdAt: "desc" }
     });
   }

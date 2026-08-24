@@ -1,21 +1,54 @@
-﻿import { PrismaClient, UserRole, Campus, ItemCondition, ListingType, ListingStatus } from "@prisma/client";
+﻿import {
+  PrismaClient,
+  UserRole,
+  Campus,
+  ItemCondition,
+  ListingType,
+  ListingStatus,
+  SustainabilityAction,
+  TransactionStatus,
+  TransactionType,
+} from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
+import pg from "pg";
 
-const prisma = new PrismaClient();
+const pool = new pg.Pool({
+  connectionString: process.env["DATABASE_URL"] ?? "",
+  ssl: false,
+});
+const adapter = new PrismaPg(pool);
+const prisma = new PrismaClient({ adapter } as ConstructorParameters<typeof PrismaClient>[0]);
 
 async function main() {
   console.log("Seeding Swapy Campus database...");
 
-  // Clear existing data
+  await prisma.complaint.deleteMany();
+  await prisma.userFeedback.deleteMany();
   await prisma.sustainabilityImpactEvent.deleteMany();
   await prisma.marketplaceTransaction.deleteMany();
   await prisma.feedback.deleteMany();
+  await prisma.recommendationEvent.deleteMany();
+  await prisma.trustScoreSnapshot.deleteMany();
+  await prisma.repairTicket.deleteMany();
   await prisma.listing.deleteMany();
   await prisma.category.deleteMany();
   await prisma.user.deleteMany();
 
-  // Create Users
   const passwordHash = await bcrypt.hash("password123", 12);
+
+  const admin = await prisma.user.create({
+    data: {
+      firstName: "Admin",
+      lastName: "Swapy",
+      email: "admin@campus.edu",
+      passwordHash,
+      campus: Campus.MAIN,
+      reputationScore: 5,
+      totalPoints: 5000,
+      role: UserRole.ADMIN,
+    },
+  });
 
   const sarah = await prisma.user.create({
     data: {
@@ -27,8 +60,8 @@ async function main() {
       campus: Campus.ENGINEERING,
       reputationScore: 4.95,
       totalPoints: 1250,
-      role: UserRole.STUDENT
-    }
+      role: UserRole.STUDENT,
+    },
   });
 
   const alex = await prisma.user.create({
@@ -39,10 +72,10 @@ async function main() {
       email: "alex.rodriguez@campus.edu",
       passwordHash,
       campus: Campus.SCIENCE,
-      reputationScore: 4.80,
+      reputationScore: 4.8,
       totalPoints: 920,
-      role: UserRole.STUDENT
-    }
+      role: UserRole.STUDENT,
+    },
   });
 
   const emma = await prisma.user.create({
@@ -53,10 +86,10 @@ async function main() {
       email: "emma.watson@campus.edu",
       passwordHash,
       campus: Campus.MAIN,
-      reputationScore: 4.70,
+      reputationScore: 4.7,
       totalPoints: 780,
-      role: UserRole.STUDENT
-    }
+      role: UserRole.STUDENT,
+    },
   });
 
   const michael = await prisma.user.create({
@@ -67,82 +100,50 @@ async function main() {
       email: "michael.scott@campus.edu",
       passwordHash,
       campus: Campus.BUSINESS,
-      reputationScore: 4.10,
+      reputationScore: 4.1,
       totalPoints: 340,
-      role: UserRole.STUDENT
-    }
+      role: UserRole.STUDENT,
+    },
   });
 
   console.log("Users created.");
 
-  // Create Trust Score Snapshots
-  await prisma.trustScoreSnapshot.create({
-    data: {
-      userId: sarah.id,
-      score: 4.95,
-      riskLevel: "LOW",
-      completedTransactions: 28,
-      averageRating: 4.90
-    }
-  });
+  for (const [user, score, risk, completed, avg] of [
+    [sarah, 4.95, "LOW", 28, 4.9],
+    [alex, 4.8, "LOW", 19, 4.75],
+    [emma, 4.7, "LOW", 14, 4.65],
+    [michael, 4.1, "MEDIUM", 5, 4.0],
+  ] as const) {
+    await prisma.trustScoreSnapshot.create({
+      data: {
+        userId: user.id,
+        score,
+        riskLevel: risk,
+        completedTransactions: completed,
+        averageRating: avg,
+      },
+    });
+  }
 
-  await prisma.trustScoreSnapshot.create({
-    data: {
-      userId: alex.id,
-      score: 4.80,
-      riskLevel: "LOW",
-      completedTransactions: 19,
-      averageRating: 4.75
-    }
-  });
-
-  await prisma.trustScoreSnapshot.create({
-    data: {
-      userId: emma.id,
-      score: 4.70,
-      riskLevel: "LOW",
-      completedTransactions: 14,
-      averageRating: 4.65
-    }
-  });
-
-  await prisma.trustScoreSnapshot.create({
-    data: {
-      userId: michael.id,
-      score: 4.10,
-      riskLevel: "MEDIUM",
-      completedTransactions: 5,
-      averageRating: 4.00
-    }
-  });
-
-  console.log("Trust snapshots created.");
-
-  // Create Categories
   const electronics = await prisma.category.create({
-    data: { id: "c1", name: "Electronics", slug: "electronics" }
+    data: { id: "c1", name: "Electronics", slug: "electronics" },
   });
-
   const books = await prisma.category.create({
-    data: { id: "c2", name: "Books", slug: "books" }
+    data: { id: "c2", name: "Books", slug: "books" },
   });
-
-  const home = await prisma.category.create({
-    data: { id: "c3", name: "Home & Kitchen", slug: "home-kitchen" }
+  await prisma.category.create({
+    data: { id: "c3", name: "Home & Kitchen", slug: "home-kitchen" },
   });
-
   const tools = await prisma.category.create({
-    data: { id: "c4", name: "Tools & Lab", slug: "tools-lab" }
+    data: { id: "c4", name: "Tools & Lab", slug: "tools-lab" },
   });
-
   const clothing = await prisma.category.create({
-    data: { id: "c5", name: "Clothing", slug: "clothing" }
+    data: { id: "c5", name: "Clothing", slug: "clothing" },
   });
 
   console.log("Categories created.");
 
-  // Create Listings
-  await prisma.listing.create({
+  const arduino = await prisma.listing.create({
     data: {
       id: "l1",
       userId: sarah.id,
@@ -151,10 +152,11 @@ async function main() {
       description: "Used for one semester in ECE 101. Includes board, breadboard, resistors, and sensors.",
       condition: ItemCondition.LIKE_NEW,
       listingType: ListingType.SALE,
-      price: 15.00,
+      price: 15.0,
       location: "Engineering Quad",
-      status: ListingStatus.PUBLISHED
-    }
+      status: ListingStatus.PUBLISHED,
+      imageUrl: "https://images.unsplash.com/photo-1553406830-ef2513450d76?w=400&h=200&fit=crop&auto=format",
+    },
   });
 
   await prisma.listing.create({
@@ -162,13 +164,14 @@ async function main() {
       id: "l2",
       userId: alex.id,
       categoryId: electronics.id,
-      title: "Dell 24\" IPS Monitor",
+      title: 'Dell 24" IPS Monitor',
       description: "Upgraded to a dual-monitor setup. Screen is in perfect condition, power cable included.",
       condition: ItemCondition.GOOD,
       listingType: ListingType.EXCHANGE,
       location: "Science Library",
-      status: ListingStatus.PUBLISHED
-    }
+      status: ListingStatus.PUBLISHED,
+      imageUrl: "https://images.unsplash.com/photo-1496181133206-80ce9b88a853?w=400&h=200&fit=crop&auto=format",
+    },
   });
 
   await prisma.listing.create({
@@ -181,8 +184,9 @@ async function main() {
       condition: ItemCondition.FAIR,
       listingType: ListingType.DONATION,
       location: "Main Campus Center",
-      status: ListingStatus.PUBLISHED
-    }
+      status: ListingStatus.PUBLISHED,
+      imageUrl: "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?w=400&h=200&fit=crop&auto=format",
+    },
   });
 
   await prisma.listing.create({
@@ -195,12 +199,123 @@ async function main() {
       condition: ItemCondition.GOOD,
       listingType: ListingType.DONATION,
       location: "Science Library",
-      status: ListingStatus.PUBLISHED
-    }
+      status: ListingStatus.PUBLISHED,
+      imageUrl: "https://images.unsplash.com/photo-1481627834876-b7833e8f5570?w=400&h=200&fit=crop&auto=format",
+    },
+  });
+
+  await prisma.listing.create({
+    data: {
+      id: "l5",
+      userId: alex.id,
+      categoryId: tools.id,
+      title: "Raspberry Pi 4 Starter Kit",
+      description: "4GB model with case, power supply, and microSD. Perfect for IoT projects.",
+      condition: ItemCondition.LIKE_NEW,
+      listingType: ListingType.SALE,
+      price: 45.0,
+      location: "Block B Lab",
+      status: ListingStatus.PUBLISHED,
+      imageUrl: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=400&h=200&fit=crop&auto=format",
+    },
+  });
+
+  await prisma.listing.create({
+    data: {
+      id: "l6",
+      userId: emma.id,
+      categoryId: tools.id,
+      title: "Ultrasonic Sensor Pack (HC-SR04)",
+      description: "Set of 5 ultrasonic distance sensors. Looking to exchange for jumper wires or a motor driver.",
+      condition: ItemCondition.GOOD,
+      listingType: ListingType.EXCHANGE,
+      location: "Engineering Building",
+      status: ListingStatus.PUBLISHED,
+      imageUrl: "https://images.unsplash.com/photo-1581092918056-0c4c3acd3789?w=400&h=200&fit=crop&auto=format",
+    },
+  });
+
+  await prisma.listing.create({
+    data: {
+      id: "l7",
+      userId: michael.id,
+      categoryId: clothing.id,
+      title: "Lab Coat + Safety Glasses",
+      description: "Size M lab coat and clear safety glasses. Lightly used for one semester.",
+      condition: ItemCondition.GOOD,
+      listingType: ListingType.SALE,
+      price: 12.0,
+      location: "Block C",
+      status: ListingStatus.PUBLISHED,
+      imageUrl: "https://images.unsplash.com/photo-1532094348840-53f7a8fd914a?w=400&h=200&fit=crop&auto=format",
+    },
   });
 
   console.log("Listings created.");
+
+  // Demo completed sale so feedback/sustainability dashboards have data
+  const completedTx = await prisma.marketplaceTransaction.create({
+    data: {
+      listingId: arduino.id,
+      requesterId: alex.id,
+      ownerId: sarah.id,
+      transactionType: TransactionType.SALE,
+      status: TransactionStatus.COMPLETED,
+      agreedPrice: 15.0,
+      scheduledLocation: "Engineering Quad",
+      completedAt: new Date(),
+    },
+  });
+
+  await prisma.listing.update({
+    where: { id: arduino.id },
+    data: { status: ListingStatus.COMPLETED },
+  });
+
+  await prisma.sustainabilityImpactEvent.createMany({
+    data: [
+      {
+        userId: alex.id,
+        listingId: arduino.id,
+        transactionId: completedTx.id,
+        action: SustainabilityAction.ITEM_REUSED,
+        co2KgAvoided: 12,
+        ewasteKgReduced: 1.5,
+        waterLitersSaved: 300,
+        moneySaved: 15,
+      },
+      {
+        userId: sarah.id,
+        listingId: arduino.id,
+        transactionId: completedTx.id,
+        action: SustainabilityAction.ITEM_REUSED,
+        co2KgAvoided: 12,
+        ewasteKgReduced: 1.5,
+        waterLitersSaved: 300,
+        moneySaved: 15,
+      },
+      {
+        userId: emma.id,
+        action: SustainabilityAction.ITEM_DONATED,
+        co2KgAvoided: 2,
+        ewasteKgReduced: 0,
+        waterLitersSaved: 50,
+        moneySaved: 25,
+      },
+      {
+        userId: admin.id,
+        action: SustainabilityAction.DEVICE_REPAIRED,
+        co2KgAvoided: 8,
+        ewasteKgReduced: 2,
+        waterLitersSaved: 100,
+        moneySaved: 40,
+      },
+    ],
+  });
+
+  console.log("Demo transactions and impact events created.");
   console.log("Database seeded successfully!");
+  console.log("Login: sarah.chen@campus.edu / password123 (or admin@campus.edu)");
 }
 
 main()
@@ -210,4 +325,5 @@ main()
   })
   .finally(async () => {
     await prisma.$disconnect();
+    await pool.end();
   });

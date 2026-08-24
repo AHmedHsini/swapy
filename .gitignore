@@ -10,6 +10,11 @@ __pycache__/
 *.tsbuildinfo
 .DS_Store
 
+# Python virtualenvs
+.venv/
+venv/
+apps/ai-service/venv/
+
 # Local databases/backups
 *.sqlite
 *.sqlite3

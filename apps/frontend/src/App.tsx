@@ -18,7 +18,7 @@ import {
   BarChart2, ShieldCheck, LogOut, MessageCircle, Flag, ChevronRight,
 } from "lucide-react";
 
-type Page = "landing" | "login" | "dashboard" | "marketplace" | "product" | "repair" | "sustainability" | "profile" | "my-feedback" | "create-feedback" | "feedback-detail" | "my-complaints" | "create-complaint" | "complaint-detail" | "admin-complaints";
+type Page = "landing" | "login" | "dashboard" | "marketplace" | "tech-hub" | "product" | "repair" | "sustainability" | "profile" | "my-feedback" | "create-feedback" | "feedback-detail" | "my-complaints" | "create-complaint" | "complaint-detail" | "admin-complaints";
 type UserRole = "ADMIN" | "STUDENT";
 type AuthUser = {
   id: string;
@@ -31,6 +31,29 @@ type AuthSession = {
   accessToken: string;
   tokenType: "Bearer";
   user: AuthUser;
+};
+type ApiListing = {
+  id: string;
+  title: string;
+  description: string;
+  condition: string;
+  listingType: string;
+  price: number | string | null;
+  location: string;
+  imageUrl?: string | null;
+  status: string;
+  category: { id: string; name: string; slug: string };
+  owner: { id: string; firstName: string; lastName: string; reputationScore?: number | string };
+};
+type ApiCategory = { id: string; name: string; slug: string };
+type LeaderRow = {
+  id: string;
+  firstName: string;
+  lastName: string;
+  reputationScore: number;
+  totalPoints: number;
+  riskLevel: string;
+  completedTransactions: number;
 };
 
 interface RepairTicket {
@@ -105,6 +128,25 @@ const apiRequest = async <T,>(path: string, body: unknown): Promise<T> => {
   return data as T;
 };
 
+const apiFetch = async <T,>(
+  path: string,
+  options?: { method?: string; body?: unknown; token?: string },
+): Promise<T> => {
+  const headers: Record<string, string> = {};
+  if (options?.body !== undefined) headers["Content-Type"] = "application/json";
+  if (options?.token) headers.Authorization = `Bearer ${options.token}`;
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    method: options?.method ?? (options?.body !== undefined ? "POST" : "GET"),
+    headers,
+    body: options?.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    throw new Error(formatApiError(data));
+  }
+  return data as T;
+};
+
 // ─── DATA ──────────────────────────────────────────────────────────────────
 
 const co2Data = [
@@ -143,27 +185,98 @@ const chatHistory = [
   { role: "ai", text: "Diagnosed! Most likely causes:\n\n1. CH340 USB-Serial driver not installed on your OS\n2. Charge-only USB cable (no data lines)\n3. COM port conflict — check Device Manager\n\nEstimated fix cost: €0 — likely a software issue.\n\nWant me to walk you through the driver installation step by step?" },
 ];
 
-const leaderboard = [
-  { rank: 1, name: "Ahmed Kassem", pts: 2840, badge: "Circular Ambassador", av: "AK", color: "#F59E0B" },
-  { rank: 2, name: "Sara Mansour", pts: 2650, badge: "Repair Expert", av: "SM", color: "#2EC4C3" },
-  { rank: 3, name: "Lina Tazi", pts: 2210, badge: "Eco Contributor", av: "LT", color: "#3B82F6" },
-  { rank: 4, name: "Karim Benali", pts: 1980, badge: "Tech Saver", av: "KB", color: "#8B5CF6" },
-  { rank: 5, name: "Omar Diallo", pts: 1750, badge: "Eco Contributor", av: "OD", color: "#10B981" },
-];
-
 const navItems = [
   { icon: Home, label: "Dashboard", page: "dashboard" as Page },
   { icon: ShoppingBag, label: "Marketplace", page: "marketplace" as Page },
-  { icon: Cpu, label: "Tech Hub", page: "marketplace" as Page },
+  { icon: Cpu, label: "Tech Hub", page: "tech-hub" as Page },
   { icon: Wrench, label: "AI Repair", page: "repair" as Page },
   { icon: Leaf, label: "Sustainability", page: "sustainability" as Page },
   { icon: MessageCircle, label: "My Feedback", page: "my-feedback" as Page },
   { icon: Flag, label: "My Complaints", page: "my-complaints" as Page },
 ];
 
+type PillColor = "teal" | "blue" | "amber" | "purple" | "green" | "pink";
+
+const CATEGORY_FALLBACK_IMGS: Record<string, string> = {
+  electronics: "1553406830-ef2513450d76",
+  books: "1481627834876-b7833e8f5570",
+  clothes: "1532094348840-53f7a8fd914a",
+  laptop: "1496181133206-80ce9b88a853",
+  "tools-lab": "1518770660439-4636190af475",
+};
+
+const listingTypePill = (listingType: string): { key: string; color: PillColor; label: string } => {
+  const t = listingType.toUpperCase();
+  if (t === "EXCHANGE") return { key: "exchange", color: "blue", label: "Exchange" };
+  if (t === "DONATION") return { key: "donate", color: "green", label: "Free" };
+  if (t === "REPAIR_SERVICE") return { key: "repair", color: "amber", label: "Repair" };
+  return { key: "sell", color: "teal", label: "Sale" };
+};
+
+const listingImageSrc = (listing: ApiListing, w = 400, h = 200) => {
+  if (listing.imageUrl) return listing.imageUrl;
+  const slug = listing.category?.slug?.toLowerCase() ?? "";
+  const name = listing.category?.name?.toLowerCase() ?? "";
+  const key = Object.keys(CATEGORY_FALLBACK_IMGS).find((k) => slug.includes(k) || name.includes(k));
+  const img = key ? CATEGORY_FALLBACK_IMGS[key] : "1496181133206-80ce9b88a853";
+  return `https://images.unsplash.com/photo-${img}?w=${w}&h=${h}&fit=crop&auto=format`;
+};
+
+const formatListingPrice = (price: number | string | null | undefined) => {
+  const n = price == null || price === "" ? 0 : Number(price);
+  if (!Number.isFinite(n) || n === 0) return "Free";
+  return `€${n.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+};
+
+const formatMetric = (value: number | string | null | undefined, suffix = "", prefix = "") => {
+  const n = Number(value ?? 0);
+  const formatted = Number.isFinite(n) ? n.toLocaleString(undefined, { maximumFractionDigits: 1 }) : "0";
+  return `${prefix}${formatted}${suffix}`;
+};
+
+const badgeFromPoints = (pts: number) => {
+  if (pts >= 2000) return "Circular Ambassador";
+  if (pts >= 1000) return "Repair Expert";
+  if (pts >= 500) return "Tech Saver";
+  return "Eco Contributor";
+};
+
+const LEADER_COLORS = ["#F59E0B", "#2EC4C3", "#3B82F6", "#8B5CF6", "#10B981"];
+
+const isTechHubListing = (listing: ApiListing) => {
+  const slug = listing.category?.slug?.toLowerCase() ?? "";
+  const hay = `${listing.title} ${listing.description}`.toLowerCase();
+  return slug === "tools-lab" || slug === "electronics"
+    || /arduino|raspberry|sensor|\bpi\b/.test(hay);
+};
+
+const requestListingTransaction = async (
+  listing: ApiListing,
+  session: AuthSession,
+  transactionType: "SALE" | "EXCHANGE" | "DONATION",
+) => {
+  if (listing.owner?.id === session.user.id) {
+    alert("You cannot request a transaction on your own listing.");
+    return;
+  }
+  try {
+    await apiFetch("/marketplace/transactions", {
+      method: "POST",
+      body: {
+        listingId: listing.id,
+        requesterId: session.user.id,
+        transactionType,
+        agreedPrice: listing.price != null && listing.price !== "" ? Number(listing.price) : undefined,
+      },
+    });
+    alert("Request sent successfully.");
+  } catch (err) {
+    alert(err instanceof Error ? err.message : "Failed to create transaction");
+  }
+};
+
 // ─── SHARED COMPONENTS ─────────────────────────────────────────────────────
 
-type PillColor = "teal" | "blue" | "amber" | "purple" | "green" | "pink";
 const pillCls: Record<PillColor, string> = {
   teal: "bg-[#2EC4C3]/15 text-[#2EC4C3]",
   blue: "bg-[#3B82F6]/15 text-[#3B82F6]",
@@ -675,7 +788,7 @@ const LoginPage = ({ nav, onAuthSuccess }: { nav: (p: Page) => void; onAuthSucce
 
 // ─── 3. DASHBOARD ─────────────────────────────────────────────────────────
 
-const DashboardPage = ({ nav }: { nav: (p: Page) => void }) => {
+const DashboardPage = ({ nav, session }: { nav: (p: Page) => void; session?: AuthSession }) => {
   const kpis = [
     { title: "Active Listings", value: "7", change: "+2", icon: Package, color: "#2EC4C3" },
     { title: "Donations Made", value: "12", change: "+3", icon: Heart, color: "#EC4899" },
@@ -688,11 +801,12 @@ const DashboardPage = ({ nav }: { nav: (p: Page) => void }) => {
     { icon: Heart, text: 'You donated "Engineering Maths Vol.I" to the library', time: "1d ago", color: "#EC4899" },
     { icon: Award, text: 'New badge earned: Repair Expert Level 2', time: "2d ago", color: "#F59E0B" },
   ];
+  const greetName = session?.user.firstName ?? "there";
 
   return (
     <AppLayout active="dashboard" nav={nav} title="Dashboard">
       <div className="mb-5">
-        <h1 className="text-xl font-bold text-white">Good morning, Ahmed 👋</h1>
+        <h1 className="text-xl font-bold text-white">Good morning, {greetName} 👋</h1>
         <p className="text-slate-400 text-xs mt-0.5">Friday, 4 July 2025 · You have 3 pending exchanges</p>
       </div>
 
@@ -810,24 +924,135 @@ const DashboardPage = ({ nav }: { nav: (p: Page) => void }) => {
 const typeColor: Record<string, PillColor> = { sell: "teal", exchange: "blue", donate: "green" };
 const typeLabel: Record<string, string> = { sell: "Sale", exchange: "Exchange", donate: "Free" };
 
-const MarketplacePage = ({ nav }: { nav: (p: Page) => void }) => {
+const MarketplacePage = ({
+  nav,
+  session,
+  techHubOnly = false,
+  onOpenListing,
+}: {
+  nav: (p: Page) => void;
+  session: AuthSession;
+  techHubOnly?: boolean;
+  onOpenListing: (listing: ApiListing) => void;
+}) => {
+  const [categories, setCategories] = useState<ApiCategory[]>([]);
+  const [listings, setListings] = useState<ApiListing[]>([]);
+  const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState("All");
-  const filters = ["All", "Electronics", "Books", "Clothes", "Laptops", "Components"];
+  const [search, setSearch] = useState("");
+  const [showForm, setShowForm] = useState(false);
+  const [form, setForm] = useState({
+    title: "",
+    description: "",
+    categoryId: "",
+    condition: "GOOD",
+    listingType: "SALE",
+    price: "",
+    location: "",
+  });
+  const [submitting, setSubmitting] = useState(false);
+
+  const typeFilters = [
+    { label: "Sell", listingType: "SALE" },
+    { label: "Exchange", listingType: "EXCHANGE" },
+    { label: "Donate", listingType: "DONATION" },
+  ];
+  const filters = ["All", ...typeFilters.map((t) => t.label), ...categories.map((c) => c.name)];
+
+  const loadData = async () => {
+    setLoading(true);
+    try {
+      const cats = categories.length
+        ? categories
+        : await apiFetch<ApiCategory[]>("/marketplace/categories");
+      if (!categories.length) setCategories(cats);
+
+      const params = new URLSearchParams();
+      if (search.trim()) params.set("search", search.trim());
+      const typeMatch = typeFilters.find((t) => t.label === activeFilter);
+      if (typeMatch) params.set("listingType", typeMatch.listingType);
+      const catMatch = cats.find((c) => c.name === activeFilter);
+      if (catMatch) params.set("categoryId", catMatch.id);
+
+      const list = await apiFetch<ApiListing[]>(
+        `/marketplace/listings${params.toString() ? `?${params}` : ""}`,
+      );
+      setListings(techHubOnly ? list.filter(isTechHubListing) : list);
+    } catch (err) {
+      console.error(err);
+      setListings([]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadData();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFilter, search, techHubOnly]);
+
+  const handleCreateListing = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!form.title || !form.description || !form.categoryId || !form.location) {
+      alert("Please fill in all required fields.");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      await apiFetch("/marketplace/listings", {
+        method: "POST",
+        body: {
+          userId: session.user.id,
+          categoryId: form.categoryId,
+          title: form.title,
+          description: form.description,
+          condition: form.condition,
+          listingType: form.listingType,
+          price: form.price !== "" ? Number(form.price) : undefined,
+          location: form.location,
+        },
+      });
+      setShowForm(false);
+      setForm({ title: "", description: "", categoryId: "", condition: "GOOD", listingType: "SALE", price: "", location: "" });
+      await loadData();
+    } catch (err) {
+      alert(err instanceof Error ? err.message : "Failed to create listing");
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   return (
-    <AppLayout active="marketplace" nav={nav} title="Marketplace">
+    <AppLayout active={techHubOnly ? "tech-hub" : "marketplace"} nav={nav} title={techHubOnly ? "Tech Hub" : "Marketplace"}>
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="text-lg font-bold text-white">Campus Marketplace</h2>
-          <p className="text-slate-400 text-xs mt-0.5">127 items available on campus right now</p>
+          <h2 className="text-lg font-bold text-white">{techHubOnly ? "Tech Hub" : "Campus Marketplace"}</h2>
+          <p className="text-slate-400 text-xs mt-0.5">
+            {loading ? "Loading…" : `${listings.length} items available on campus right now`}
+          </p>
         </div>
-        <button className="flex items-center gap-2 bg-[#2EC4C3] text-[#0F172A] font-bold px-4 py-2 rounded-xl text-xs hover:bg-[#2EC4C3]/90 transition-all shadow-[0_0_14px_rgba(46,196,195,0.3)]">
+        <button
+          onClick={() => setShowForm(true)}
+          className="flex items-center gap-2 bg-[#2EC4C3] text-[#0F172A] font-bold px-4 py-2 rounded-xl text-xs hover:bg-[#2EC4C3]/90 transition-all shadow-[0_0_14px_rgba(46,196,195,0.3)]"
+        >
           <Plus size={13} /> List Item
         </button>
       </div>
 
+      <div className="flex items-center gap-2 mb-3 flex-wrap">
+        <div className="flex items-center gap-2 bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-1.5 w-full sm:w-64">
+          <Search size={12} className="text-slate-400 flex-shrink-0" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search listings…"
+            className="bg-transparent text-xs text-white placeholder:text-slate-500 outline-none flex-1 w-0"
+          />
+        </div>
+      </div>
+
       <div className="flex items-center gap-2 mb-5 flex-wrap">
-        {filters.map(f => (
+        {filters.map((f) => (
           <button key={f} onClick={() => setActiveFilter(f)}
             className={`px-4 py-1.5 rounded-full text-xs font-medium transition-all ${activeFilter === f ? "bg-[#2EC4C3] text-[#0F172A]" : "bg-white/[0.04] text-slate-400 hover:text-white border border-white/[0.08]"}`}>
             {f}
@@ -838,170 +1063,206 @@ const MarketplacePage = ({ nav }: { nav: (p: Page) => void }) => {
         </button>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-        {products.map(p => (
-          <div key={p.id} onClick={() => nav("product")}
-            className="bg-[#1E293B] border border-white/[0.07] rounded-[18px] overflow-hidden cursor-pointer group hover:border-white/[0.14] transition-all hover:shadow-[0_8px_40px_rgba(0,0,0,0.4)] hover:-translate-y-0.5">
-            <div className="relative h-36 bg-[#111827] overflow-hidden">
-              <img src={`https://images.unsplash.com/photo-${p.img}?w=400&h=200&fit=crop&auto=format`}
-                alt={p.name} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-              <div className="absolute top-2 right-2">
-                <Pill color={typeColor[p.type]}>{typeLabel[p.type]}</Pill>
+      {showForm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={() => setShowForm(false)}>
+          <div className="w-full max-w-md bg-[#1E293B] border border-white/[0.07] rounded-[18px] p-5" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-white font-bold text-sm mb-3">List a new item</h3>
+            <form onSubmit={handleCreateListing} className="space-y-2.5">
+              <input required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Title" className="w-full bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-[#2EC4C3]/40" />
+              <textarea required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Description" rows={3} className="w-full bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-[#2EC4C3]/40 resize-none" />
+              <select required value={form.categoryId} onChange={(e) => setForm({ ...form, categoryId: e.target.value })} className="w-full bg-[#1E293B] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none">
+                <option value="">Category</option>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+              <div className="grid grid-cols-2 gap-2">
+                <select value={form.condition} onChange={(e) => setForm({ ...form, condition: e.target.value })} className="bg-[#1E293B] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none">
+                  {["NEW", "LIKE_NEW", "GOOD", "FAIR", "NEEDS_REPAIR"].map((c) => <option key={c} value={c}>{c.replace(/_/g, " ")}</option>)}
+                </select>
+                <select value={form.listingType} onChange={(e) => setForm({ ...form, listingType: e.target.value })} className="bg-[#1E293B] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none">
+                  {["SALE", "EXCHANGE", "DONATION", "REPAIR_SERVICE"].map((t) => <option key={t} value={t}>{t.replace(/_/g, " ")}</option>)}
+                </select>
               </div>
-              <button onClick={e => e.stopPropagation()} className="absolute top-2 left-2 w-7 h-7 rounded-xl bg-[#0F172A]/70 backdrop-blur-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[#0F172A]/90">
-                <Bookmark size={12} className="text-white" />
-              </button>
-            </div>
-            <div className="p-3">
-              <p className="text-white text-xs font-semibold mb-0.5 truncate">{p.name}</p>
-              <p className="text-slate-400 text-[10px] mb-2">{p.category} · {p.condition}</p>
-              <div className="flex items-center justify-between">
-                <span className="text-[#2EC4C3] font-bold text-sm">{p.price === 0 ? "Free" : `€${p.price}`}</span>
-                <div className="flex items-center gap-1">
-                  <Star size={10} className="text-[#F59E0B] fill-[#F59E0B]" />
-                  <span className="text-slate-300 text-[10px]">{p.rating}</span>
+              <div className="grid grid-cols-2 gap-2">
+                <input type="number" min={0} step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="Price (€)" className="bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none" />
+                <input required value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className="bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none" />
+              </div>
+              <div className="flex gap-2 pt-1">
+                <button type="button" onClick={() => setShowForm(false)} className="flex-1 border border-white/[0.12] text-slate-300 py-2 rounded-xl text-xs">Cancel</button>
+                <button type="submit" disabled={submitting} className="flex-1 bg-[#2EC4C3] text-[#0F172A] font-bold py-2 rounded-xl text-xs disabled:opacity-60">{submitting ? "Saving…" : "Publish"}</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {loading ? (
+        <p className="text-slate-400 text-sm text-center py-16">Loading listings…</p>
+      ) : listings.length === 0 ? (
+        <p className="text-slate-400 text-sm text-center py-16">No listings found. Try another filter or list an item.</p>
+      ) : (
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          {listings.map((p) => {
+            const pill = listingTypePill(p.listingType);
+            const rep = p.owner?.reputationScore != null ? Number(p.owner.reputationScore) : null;
+            return (
+              <div key={p.id} onClick={() => onOpenListing(p)}
+                className="bg-[#1E293B] border border-white/[0.07] rounded-[18px] overflow-hidden cursor-pointer group hover:border-white/[0.14] transition-all hover:shadow-[0_8px_40px_rgba(0,0,0,0.4)] hover:-translate-y-0.5">
+                <div className="relative h-36 bg-[#111827] overflow-hidden">
+                  <img src={listingImageSrc(p)} alt={p.title} className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                  <div className="absolute top-2 right-2">
+                    <Pill color={pill.color}>{pill.label}</Pill>
+                  </div>
+                  <button onClick={(e) => e.stopPropagation()} className="absolute top-2 left-2 w-7 h-7 rounded-xl bg-[#0F172A]/70 backdrop-blur-sm flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity hover:bg-[#0F172A]/90">
+                    <Bookmark size={12} className="text-white" />
+                  </button>
+                </div>
+                <div className="p-3">
+                  <p className="text-white text-xs font-semibold mb-0.5 truncate">{p.title}</p>
+                  <p className="text-slate-400 text-[10px] mb-2">{p.category?.name} · {p.condition.replace(/_/g, " ")}</p>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[#2EC4C3] font-bold text-sm">{formatListingPrice(p.price)}</span>
+                    {rep != null && Number.isFinite(rep) && (
+                      <div className="flex items-center gap-1">
+                        <Star size={10} className="text-[#F59E0B] fill-[#F59E0B]" />
+                        <span className="text-slate-300 text-[10px]">{rep.toFixed(1)}</span>
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1 mt-1.5">
+                    <MapPin size={9} className="text-slate-500" />
+                    <span className="text-slate-500 text-[10px]">{p.location}</span>
+                    <span className="ml-auto text-[10px] text-slate-400 truncate max-w-[40%]">
+                      {p.owner ? `${p.owner.firstName} ${p.owner.lastName[0]}.` : ""}
+                    </span>
+                  </div>
+                </div>
+                <div className="flex border-t border-white/[0.06]">
+                  <button onClick={(e) => { e.stopPropagation(); void requestListingTransaction(p, session, "SALE"); }} className="flex-1 py-2 text-[10px] font-bold text-[#2EC4C3] hover:bg-[#2EC4C3]/10 transition-colors">Buy</button>
+                  <div className="w-px bg-white/[0.06]" />
+                  <button onClick={(e) => { e.stopPropagation(); void requestListingTransaction(p, session, "EXCHANGE"); }} className="flex-1 py-2 text-[10px] font-bold text-[#3B82F6] hover:bg-[#3B82F6]/10 transition-colors">Exchange</button>
+                  <div className="w-px bg-white/[0.06]" />
+                  <button onClick={(e) => { e.stopPropagation(); void requestListingTransaction(p, session, "DONATION"); }} className="flex-1 py-2 text-[10px] font-bold text-[#10B981] hover:bg-[#10B981]/10 transition-colors">Donate</button>
                 </div>
               </div>
-              <div className="flex items-center gap-1 mt-1.5">
-                <MapPin size={9} className="text-slate-500" />
-                <span className="text-slate-500 text-[10px]">{p.location}</span>
-                <span className="ml-auto text-[10px] text-emerald-400 font-medium">♻ {p.score}%</span>
-              </div>
-            </div>
-            <div className="flex border-t border-white/[0.06]">
-              <button onClick={e => e.stopPropagation()} className="flex-1 py-2 text-[10px] font-bold text-[#2EC4C3] hover:bg-[#2EC4C3]/10 transition-colors">Buy</button>
-              <div className="w-px bg-white/[0.06]" />
-              <button onClick={e => e.stopPropagation()} className="flex-1 py-2 text-[10px] font-bold text-[#3B82F6] hover:bg-[#3B82F6]/10 transition-colors">Exchange</button>
-              <div className="w-px bg-white/[0.06]" />
-              <button onClick={e => e.stopPropagation()} className="flex-1 py-2 text-[10px] font-bold text-slate-400 hover:bg-white/5 transition-colors">Contact</button>
-            </div>
-          </div>
-        ))}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </AppLayout>
   );
 };
 
 // ─── 5. PRODUCT DETAILS ───────────────────────────────────────────────────
 
-const ProductPage = ({ nav }: { nav: (p: Page) => void }) => {
-  const [selImg, setSelImg] = useState(0);
-  const imgs = ["1496181133206-80ce9b88a853", "1518770660439-4636190af475", "1553406830-ef2513450d76"];
+const ProductPage = ({ nav, session, listingId }: { nav: (p: Page) => void; session: AuthSession; listingId: string | null }) => {
+  const [listing, setListing] = useState<ApiListing | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!listingId) {
+      setLoading(false);
+      setError("No listing selected.");
+      return;
+    }
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    apiFetch<ApiListing>(`/marketplace/listings/${listingId}`)
+      .then((data) => { if (!cancelled) setListing(data); })
+      .catch((err) => { if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load listing"); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [listingId]);
+
+  const pill = listing ? listingTypePill(listing.listingType) : null;
+  const ownerName = listing?.owner ? `${listing.owner.firstName} ${listing.owner.lastName}` : "—";
+  const ownerInitials = listing?.owner
+    ? `${listing.owner.firstName[0] ?? ""}${listing.owner.lastName[0] ?? ""}`.toUpperCase()
+    : "?";
+  const rep = listing?.owner?.reputationScore != null ? Number(listing.owner.reputationScore) : null;
 
   return (
     <AppLayout active="marketplace" nav={nav} title="Product Details">
       <button onClick={() => nav("marketplace")} className="flex items-center gap-2 text-slate-400 hover:text-white text-xs mb-5 transition-colors">
         ← Back to Marketplace
       </button>
-      <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
-        {/* Images */}
-        <div className="lg:col-span-2 space-y-3">
-          <Card className="overflow-hidden h-60">
-            <img src={`https://images.unsplash.com/photo-${imgs[selImg]}?w=600&h=400&fit=crop&auto=format`}
-              alt="Product" className="w-full h-full object-cover" />
-          </Card>
-          <div className="flex gap-2">
-            {imgs.map((img, i) => (
-              <button key={i} onClick={() => setSelImg(i)}
-                className={`flex-1 h-16 rounded-xl overflow-hidden border-2 transition-all ${i === selImg ? "border-[#2EC4C3]" : "border-transparent opacity-60 hover:opacity-100"}`}>
-                <img src={`https://images.unsplash.com/photo-${img}?w=150&h=100&fit=crop&auto=format`} alt="" className="w-full h-full object-cover" />
-              </button>
-            ))}
+
+      {loading ? (
+        <p className="text-slate-400 text-sm text-center py-16">Loading listing…</p>
+      ) : error || !listing ? (
+        <p className="text-slate-400 text-sm text-center py-16">{error ?? "Listing not found."}</p>
+      ) : (
+        <div className="grid grid-cols-1 lg:grid-cols-5 gap-5">
+          <div className="lg:col-span-2 space-y-3">
+            <Card className="overflow-hidden h-60">
+              <img src={listingImageSrc(listing, 600, 400)} alt={listing.title} className="w-full h-full object-cover" />
+            </Card>
+            <Card className="p-4">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-slate-400 text-xs mb-0.5">Location</p>
+                  <p className="text-white text-sm font-semibold flex items-center gap-1.5">
+                    <MapPin size={12} className="text-[#2EC4C3]" /> {listing.location}
+                  </p>
+                </div>
+                <Pill color={pill!.color}>{pill!.label}</Pill>
+              </div>
+            </Card>
           </div>
 
-          {/* Sustainability score */}
-          <Card className="p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-slate-400 text-xs mb-0.5">Sustainability Score</p>
-                <p className="text-white text-2xl font-extrabold">88 <span className="text-sm font-medium text-slate-400">/ 100</span></p>
-                <p className="text-emerald-400 text-[10px] font-medium mt-0.5">Excellent · Saves 23 kg CO₂</p>
-              </div>
-              <div className="relative flex items-center justify-center">
-                <ProgressRing pct={88} color="#2EC4C3" size={56} />
-                <Leaf size={13} className="absolute text-[#2EC4C3]" />
-              </div>
-            </div>
-          </Card>
-        </div>
-
-        {/* Details */}
-        <div className="lg:col-span-3 space-y-3">
-          <Card className="p-5">
-            <div className="flex items-start justify-between mb-3">
-              <div>
-                <div className="flex items-center gap-2 mb-2">
-                  <Pill color="teal">For Sale</Pill>
-                  <Pill color="blue">Laptop</Pill>
-                  <Pill color="green">Good Condition</Pill>
+          <div className="lg:col-span-3 space-y-3">
+            <Card className="p-5">
+              <div className="flex items-start justify-between mb-3">
+                <div>
+                  <div className="flex items-center gap-2 mb-2 flex-wrap">
+                    <Pill color={pill!.color}>{pill!.label}</Pill>
+                    <Pill color="blue">{listing.category?.name ?? "Item"}</Pill>
+                    <Pill color="green">{listing.condition.replace(/_/g, " ")}</Pill>
+                  </div>
+                  <h2 className="text-xl font-bold text-white mb-1">{listing.title}</h2>
+                  <p className="text-slate-400 text-sm whitespace-pre-wrap">{listing.description}</p>
                 </div>
-                <h2 className="text-xl font-bold text-white mb-1">MacBook Pro M1 2021</h2>
-                <p className="text-slate-400 text-sm">16 GB RAM · 512 GB SSD · Space Gray</p>
+                <button className="p-2 text-slate-400 hover:text-[#2EC4C3] transition-colors">
+                  <Bookmark size={16} />
+                </button>
               </div>
-              <button className="p-2 text-slate-400 hover:text-[#2EC4C3] transition-colors">
-                <Bookmark size={16} />
+              <div className="flex items-end gap-3 mt-4">
+                <span className="text-3xl font-extrabold text-white">{formatListingPrice(listing.price)}</span>
+              </div>
+            </Card>
+
+            <Card className="p-4">
+              <p className="text-slate-400 text-xs mb-3 font-medium">Seller</p>
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#2EC4C3] to-[#3B82F6] flex items-center justify-center text-sm font-bold text-white">{ownerInitials}</div>
+                <div>
+                  <p className="text-white text-sm font-semibold">{ownerName}</p>
+                  <p className="text-slate-400 text-xs">
+                    {listing.location}
+                    {rep != null && Number.isFinite(rep) ? ` · ⭐ ${rep.toFixed(1)} reputation` : ""}
+                  </p>
+                </div>
+              </div>
+            </Card>
+
+            <div className="flex gap-2.5">
+              <button
+                onClick={() => void requestListingTransaction(listing, session, "SALE")}
+                className="flex-1 bg-[#2EC4C3] text-[#0F172A] font-bold py-3 rounded-xl text-sm hover:bg-[#2EC4C3]/90 transition-all shadow-[0_0_20px_rgba(46,196,195,0.35)]"
+              >
+                Buy Now · {formatListingPrice(listing.price)}
+              </button>
+              <button
+                onClick={() => void requestListingTransaction(listing, session, "EXCHANGE")}
+                className="flex-1 border border-[#3B82F6]/40 text-[#3B82F6] font-bold py-3 rounded-xl text-sm hover:bg-[#3B82F6]/10 transition-all"
+              >
+                Propose Exchange
               </button>
             </div>
-            <div className="flex items-center gap-2 mb-4">
-              {[1,2,3,4,5].map(i => <Star key={i} size={12} className={i <= 4 ? "text-[#F59E0B] fill-[#F59E0B]" : "text-slate-600"} />)}
-              <span className="text-slate-300 text-xs">4.8 · 36 reviews</span>
-            </div>
-            <div className="flex items-end gap-3">
-              <span className="text-3xl font-extrabold text-white">€850</span>
-              <span className="text-slate-400 text-sm line-through mb-0.5">€1,299</span>
-              <span className="text-emerald-400 text-sm font-bold mb-0.5">35% off</span>
-            </div>
-          </Card>
-
-          {/* AI Analysis */}
-          <Card className="p-4 border-[#2EC4C3]/15">
-            <div className="flex items-center gap-2 mb-3">
-              <div className="w-7 h-7 rounded-xl bg-[#2EC4C3]/15 flex items-center justify-center">
-                <Sparkles size={13} className="text-[#2EC4C3]" />
-              </div>
-              <span className="text-white text-sm font-semibold">AI Market Analysis</span>
-              <span className="ml-auto text-[10px] text-slate-500">Updated today</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2.5">
-              {[
-                { label: "AI Fair Price", value: "€820–€890", color: "#2EC4C3" },
-                { label: "Repair Estimate", value: "€0 — Good", color: "#10B981" },
-                { label: "6mo Resale", value: "~€680", color: "#F59E0B" },
-              ].map(({ label, value, color }) => (
-                <div key={label} className="bg-white/[0.03] rounded-xl p-3 text-center border border-white/[0.06]">
-                  <p className="text-[10px] text-slate-400 mb-1">{label}</p>
-                  <p className="text-xs font-bold" style={{ color }}>{value}</p>
-                </div>
-              ))}
-            </div>
-          </Card>
-
-          {/* Seller */}
-          <Card className="p-4">
-            <p className="text-slate-400 text-xs mb-3 font-medium">Seller</p>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#2EC4C3] to-[#3B82F6] flex items-center justify-center text-sm font-bold text-white">AK</div>
-              <div>
-                <p className="text-white text-sm font-semibold">Ahmed Kassem</p>
-                <p className="text-slate-400 text-xs">Block A · 47 swaps · ⭐ 4.9 reputation</p>
-              </div>
-              <button className="ml-auto text-xs text-[#2EC4C3] border border-[#2EC4C3]/30 px-3 py-1.5 rounded-xl hover:bg-[#2EC4C3]/10 transition-colors font-medium">
-                Message
-              </button>
-            </div>
-          </Card>
-
-          {/* CTAs */}
-          <div className="flex gap-2.5">
-            <button className="flex-1 bg-[#2EC4C3] text-[#0F172A] font-bold py-3 rounded-xl text-sm hover:bg-[#2EC4C3]/90 transition-all shadow-[0_0_20px_rgba(46,196,195,0.35)]">
-              Buy Now · €850
-            </button>
-            <button className="flex-1 border border-[#3B82F6]/40 text-[#3B82F6] font-bold py-3 rounded-xl text-sm hover:bg-[#3B82F6]/10 transition-all">
-              Propose Exchange
-            </button>
           </div>
         </div>
-      </div>
+      )}
     </AppLayout>
   );
 };
@@ -1354,21 +1615,57 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
 
 // ─── 7. SUSTAINABILITY DASHBOARD ──────────────────────────────────────────
 
-const SustainabilityPage = ({ nav }: { nav: (p: Page) => void }) => {
+const SustainabilityPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSession }) => {
+  const [dash, setDash] = useState<{
+    co2KgAvoided: number | string;
+    ewasteKgReduced: number | string;
+    moneySaved: number | string;
+    impactEvents: number;
+    waterLitersSaved: number | string;
+  } | null>(null);
+  const [leaders, setLeaders] = useState<LeaderRow[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    const q = session.user?.id ? `?userId=${session.user.id}` : "";
+    Promise.all([
+      apiFetch<{
+        co2KgAvoided: number | string;
+        ewasteKgReduced: number | string;
+        moneySaved: number | string;
+        impactEvents: number;
+        waterLitersSaved: number | string;
+      }>(`/sustainability/dashboard${q}`),
+      apiFetch<LeaderRow[]>("/users/leaderboard"),
+    ])
+      .then(([d, l]) => {
+        if (cancelled) return;
+        setDash(d);
+        setLeaders(l);
+      })
+      .catch((err) => console.error(err))
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [session.user?.id]);
+
   const metrics = [
-    { label: "CO₂ Avoided", value: "112 kg", icon: Wind, color: "#2EC4C3", pct: 87 },
-    { label: "Items Reused", value: "1,248", icon: Recycle, color: "#3B82F6", pct: 73 },
-    { label: "Money Saved", value: "€2,450", icon: DollarSign, color: "#F59E0B", pct: 91 },
-    { label: "Repairs Done", value: "89", icon: Wrench, color: "#10B981", pct: 66 },
-    { label: "Donations", value: "234", icon: Heart, color: "#EC4899", pct: 78 },
-    { label: "Waste Reduced", value: "48 kg", icon: Leaf, color: "#8B5CF6", pct: 82 },
+    { label: "CO₂ Avoided", value: formatMetric(dash?.co2KgAvoided, " kg"), icon: Wind, color: "#2EC4C3", pct: 87 },
+    { label: "E-waste Reduced", value: formatMetric(dash?.ewasteKgReduced, " kg"), icon: Recycle, color: "#3B82F6", pct: 73 },
+    { label: "Money Saved", value: formatMetric(dash?.moneySaved, "", "€"), icon: DollarSign, color: "#F59E0B", pct: 91 },
+    { label: "Impact Events", value: formatMetric(dash?.impactEvents, ""), icon: Wrench, color: "#10B981", pct: 66 },
+    { label: "Water Saved", value: formatMetric(dash?.waterLitersSaved, " L"), icon: Heart, color: "#EC4899", pct: 78 },
+    { label: "Waste Reduced", value: formatMetric(dash?.ewasteKgReduced, " kg"), icon: Leaf, color: "#8B5CF6", pct: 82 },
   ];
 
   return (
     <AppLayout active="sustainability" nav={nav} title="Sustainability Dashboard">
       <div className="mb-5">
         <h2 className="text-lg font-bold text-white">Campus Impact Overview</h2>
-        <p className="text-slate-400 text-xs mt-0.5">Academic Year 2024–2025 · Updated 4 July 2025</p>
+        <p className="text-slate-400 text-xs mt-0.5">
+          {loading ? "Loading live metrics…" : "Live sustainability metrics from campus activity"}
+        </p>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
@@ -1383,7 +1680,7 @@ const SustainabilityPage = ({ nav }: { nav: (p: Page) => void }) => {
                 <span className="absolute text-[8px] font-bold" style={{ color }}>{pct}%</span>
               </div>
             </div>
-            <p className="text-xl font-extrabold text-white">{value}</p>
+            <p className="text-xl font-extrabold text-white">{loading ? "—" : value}</p>
             <p className="text-slate-400 text-[11px] mt-0.5">{label}</p>
             <div className="mt-2.5 h-1 bg-white/[0.06] rounded-full overflow-hidden">
               <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
@@ -1437,7 +1734,6 @@ const SustainabilityPage = ({ nav }: { nav: (p: Page) => void }) => {
         </Card>
       </div>
 
-      {/* Leaderboard */}
       <Card className="p-4">
         <div className="flex items-center justify-between mb-4">
           <div>
@@ -1447,21 +1743,32 @@ const SustainabilityPage = ({ nav }: { nav: (p: Page) => void }) => {
           <Trophy size={16} className="text-[#F59E0B]" />
         </div>
         <div className="space-y-2">
-          {leaderboard.map(({ rank, name, pts, badge, av, color }) => (
-            <div key={rank} className={`flex items-center gap-3 p-2.5 rounded-xl transition-colors ${rank === 1 ? "bg-[#F59E0B]/8 border border-[#F59E0B]/20" : "bg-white/[0.02] hover:bg-white/[0.04]"}`}>
-              <span className="text-sm w-6 text-center flex-shrink-0">
-                {rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : <span className="text-slate-500 text-xs font-bold">{rank}</span>}
-              </span>
-              <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0" style={{ background: `linear-gradient(135deg, ${color}, ${color}88)` }}>
-                {av}
+          {leaders.length === 0 && !loading && (
+            <p className="text-slate-400 text-xs text-center py-4">No leaderboard data yet.</p>
+          )}
+          {leaders.map((row, i) => {
+            const rank = i + 1;
+            const name = `${row.firstName} ${row.lastName}`;
+            const pts = row.totalPoints ?? 0;
+            const badge = badgeFromPoints(pts);
+            const av = `${row.firstName[0] ?? ""}${row.lastName[0] ?? ""}`.toUpperCase();
+            const color = LEADER_COLORS[i % LEADER_COLORS.length];
+            return (
+              <div key={row.id} className={`flex items-center gap-3 p-2.5 rounded-xl transition-colors ${rank === 1 ? "bg-[#F59E0B]/8 border border-[#F59E0B]/20" : "bg-white/[0.02] hover:bg-white/[0.04]"}`}>
+                <span className="text-sm w-6 text-center flex-shrink-0">
+                  {rank === 1 ? "🥇" : rank === 2 ? "🥈" : rank === 3 ? "🥉" : <span className="text-slate-500 text-xs font-bold">{rank}</span>}
+                </span>
+                <div className="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white flex-shrink-0" style={{ background: `linear-gradient(135deg, ${color}, ${color}88)` }}>
+                  {av}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-white text-xs font-semibold">{name}</p>
+                  <p className="text-slate-400 text-[10px]">{badge}</p>
+                </div>
+                <span className="text-[#2EC4C3] text-xs font-bold">{pts.toLocaleString()} XP</span>
               </div>
-              <div className="flex-1 min-w-0">
-                <p className="text-white text-xs font-semibold">{name}</p>
-                <p className="text-slate-400 text-[10px]">{badge}</p>
-              </div>
-              <span className="text-[#2EC4C3] text-xs font-bold">{pts.toLocaleString()} XP</span>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </Card>
     </AppLayout>
@@ -1470,7 +1777,7 @@ const SustainabilityPage = ({ nav }: { nav: (p: Page) => void }) => {
 
 // ─── 8. USER PROFILE ──────────────────────────────────────────────────────
 
-const ProfilePage = ({ nav }: { nav: (p: Page) => void }) => {
+const ProfilePage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSession }) => {
   const badges = [
     { icon: Award, label: "Eco Contributor", sub: "Level 3", color: "#2EC4C3" },
     { icon: Wrench, label: "Repair Expert", sub: "Level 2", color: "#3B82F6" },
@@ -1484,14 +1791,14 @@ const ProfilePage = ({ nav }: { nav: (p: Page) => void }) => {
       <Card className="p-5 mb-4">
         <div className="flex items-start gap-5">
           <div className="relative flex-shrink-0">
-            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#2EC4C3] to-[#3B82F6] flex items-center justify-center text-2xl font-extrabold text-white shadow-[0_0_20px_rgba(46,196,195,0.4)]">AK</div>
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-[#2EC4C3] to-[#3B82F6] flex items-center justify-center text-2xl font-extrabold text-white shadow-[0_0_20px_rgba(46,196,195,0.4)]">{getInitials(session.user)}</div>
             <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-400 rounded-full border-2 border-[#1E293B]" />
           </div>
           <div className="flex-1 min-w-0">
-            <h2 className="text-xl font-bold text-white">Ahmed Kassem</h2>
-            <p className="text-slate-400 text-sm mt-0.5">Computer Engineering · Year 3 · Block A</p>
+            <h2 className="text-xl font-bold text-white">{getDisplayName(session.user)}</h2>
+            <p className="text-slate-400 text-sm mt-0.5">{session.user.email}</p>
             <div className="flex items-center gap-2 mt-2 flex-wrap">
-              <Pill color="teal">Eco Pro</Pill>
+              <Pill color="teal">{session.user.role === "ADMIN" ? "Admin" : "Student"}</Pill>
               <Pill color="amber">Level 8</Pill>
               <div className="flex items-center gap-1">
                 <Star size={11} className="text-[#F59E0B] fill-[#F59E0B]" />
@@ -1689,6 +1996,7 @@ export default function App() {
   const [session, setSession] = useState<AuthSession | null>(() => readStoredSession());
   const [feedbackCtx, setFeedbackCtx] = useState<UserFeedback | null>(null);
   const [complaintCtx, setComplaintCtx] = useState<Complaint | null>(null);
+  const [selectedListingId, setSelectedListingId] = useState<string | null>(null);
   const nav = (p: Page) => setPage(p);
   const isProtectedPage = page !== "landing" && page !== "login";
 
@@ -1698,13 +2006,19 @@ export default function App() {
     setPage("dashboard");
   };
 
+  const openListing = (listing: ApiListing) => {
+    setSelectedListingId(listing.id);
+    nav("product");
+  };
+
   if (page === "landing") return <LandingPage nav={nav} />;
   if (page === "login") return <LoginPage nav={nav} onAuthSuccess={handleAuthSuccess} />;
   if (isProtectedPage && !session) return <LoginPage nav={nav} onAuthSuccess={handleAuthSuccess} />;
   if (page === "dashboard" && session?.user.role === "ADMIN") return <AdminDashboardPage nav={nav} session={session} />;
-  if (page === "dashboard") return <DashboardPage nav={nav} />;
-  if (page === "marketplace") return <MarketplacePage nav={nav} />;
-  if (page === "product") return <ProductPage nav={nav} />;
+  if (page === "dashboard") return <DashboardPage nav={nav} session={session!} />;
+  if (page === "marketplace") return <MarketplacePage nav={nav} session={session!} onOpenListing={openListing} />;
+  if (page === "tech-hub") return <MarketplacePage nav={nav} session={session!} techHubOnly onOpenListing={openListing} />;
+  if (page === "product") return <ProductPage nav={nav} session={session!} listingId={selectedListingId} />;
   if (page === "repair") {
     if (!session) return <LoginPage nav={nav} onAuthSuccess={handleAuthSuccess} />;
     return <RepairPage nav={nav} session={session} />;
@@ -1717,5 +2031,5 @@ export default function App() {
   if (page === "create-complaint") return <CreateComplaintPage nav={nav} session={session!} feedback={feedbackCtx} />;
   if (page === "complaint-detail") return <ComplaintDetailPage nav={nav} session={session!} complaint={complaintCtx} />;
   if (page === "admin-complaints") return <AdminComplaintsPage nav={nav} session={session!} onViewDetail={(c) => { setComplaintCtx(c); nav("complaint-detail"); }} />;
-  return <ProfilePage nav={nav} />;
+  return <ProfilePage nav={nav} session={session!} />;
 }

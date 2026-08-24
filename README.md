@@ -106,6 +106,21 @@ Make sure you have the following installed:
     cd ../..
     ```
 
+7.  **Seed Demo Data**:
+    ```bash
+    pnpm db:seed
+    ```
+
+---
+
+## 🔑 Demo Accounts
+
+| Email | Password | Role |
+| :--- | :--- | :--- |
+| `sarah.chen@campus.edu` | `password123` | Student |
+| `alex.rodriguez@campus.edu` | `password123` | Student |
+| `admin@campus.edu` | `password123` | Admin |
+
 ---
 
 ## 💻 Running the Services
@@ -145,3 +160,4 @@ All command scripts should be run from the root of the workspace using `pnpm`:
 | `pnpm prisma:generate` | Update local Prisma Client schema |
 | `pnpm prisma:migrate` | Sync PostgreSQL database schema with migration files |
 | `pnpm prisma:studio` | Open Prisma Studio database explorer |
+| `pnpm db:seed` | Seed categories, listings, users, and demo impact data |
