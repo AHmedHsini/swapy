@@ -23,20 +23,30 @@ type TokenPayload = {
   role: UserRole;
 };
 
-export const authenticate: RequestHandler = (req: Request, _res: Response, next: NextFunction) => {
+function readToken(req: Request): AuthContext | undefined {
   const header = req.headers.authorization;
   const token = header?.startsWith("Bearer ") ? header.slice("Bearer ".length) : undefined;
+  if (!token) return undefined;
+  try {
+    const payload = jwt.verify(token, env.jwtSecret) as TokenPayload;
+    return { id: payload.sub, role: payload.role };
+  } catch {
+    return undefined;
+  }
+}
 
-  if (!token) {
+export const authenticate: RequestHandler = (req: Request, _res: Response, next: NextFunction) => {
+  const auth = readToken(req);
+  if (!auth) {
     next(new HttpError(401, "Authentication required"));
     return;
   }
+  req.auth = auth;
+  next();
+};
 
-  try {
-    const payload = jwt.verify(token, env.jwtSecret) as TokenPayload;
-    req.auth = { id: payload.sub, role: payload.role };
-    next();
-  } catch {
-    next(new HttpError(401, "Invalid or expired token"));
-  }
+/** Attaches req.auth when a valid token is present; does not fail if missing. */
+export const optionalAuthenticate: RequestHandler = (req: Request, _res: Response, next: NextFunction) => {
+  req.auth = readToken(req);
+  next();
 };

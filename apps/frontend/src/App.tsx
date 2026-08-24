@@ -6,6 +6,7 @@ import {
   type UserFeedback, type Complaint,
 } from "./pages/feedback-complaints";
 import { CommunitySkillsContent } from "./pages/community-skills";
+import { DealsInboxContent } from "./pages/deals-inbox";
 import { GoogleSignInButton } from "./components/GoogleSignInButton";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -20,7 +21,7 @@ import {
   BarChart2, ShieldCheck, LogOut, MessageCircle, Flag, ChevronRight,
 } from "lucide-react";
 
-type Page = "landing" | "login" | "dashboard" | "marketplace" | "tech-hub" | "product" | "repair" | "sustainability" | "profile" | "community" | "my-feedback" | "create-feedback" | "feedback-detail" | "my-complaints" | "create-complaint" | "complaint-detail" | "admin-complaints";
+type Page = "landing" | "login" | "dashboard" | "marketplace" | "tech-hub" | "product" | "repair" | "sustainability" | "profile" | "community" | "deals" | "my-feedback" | "create-feedback" | "feedback-detail" | "my-complaints" | "create-complaint" | "complaint-detail" | "admin-complaints";
 type UserRole = "ADMIN" | "STUDENT";
 type AuthUser = {
   id: string;
@@ -172,15 +173,6 @@ const pieData = [
   { name: "Other", value: 17, fill: "#8B5CF6" },
 ];
 
-const products = [
-  { id: 1, name: "MacBook Pro M1 2021", category: "Laptop", condition: "Good", price: 850, seller: "Ahmed K.", rating: 4.8, location: "Block A", img: "1496181133206-80ce9b88a853", type: "sell", score: 88 },
-  { id: 2, name: "Arduino Mega 2560 Kit", category: "Electronics", condition: "Like New", price: 25, seller: "Sara M.", rating: 4.9, location: "Lab 3", img: "1553406830-ef2513450d76", type: "exchange", score: 95 },
-  { id: 3, name: "Engineering Maths Vol. I–III", category: "Books", condition: "Fair", price: 0, seller: "Karim B.", rating: 4.6, location: "Library", img: "1481627834876-b7833e8f5570", type: "donate", score: 92 },
-  { id: 4, name: "Raspberry Pi 4 Starter Kit", category: "Electronics", condition: "Like New", price: 65, seller: "Lina T.", rating: 5.0, location: "Block B", img: "1518770660439-4636190af475", type: "sell", score: 91 },
-  { id: 5, name: "Lab Coat + Safety Glasses", category: "Clothes", condition: "Good", price: 15, seller: "Omar D.", rating: 4.7, location: "Block C", img: "1532094348840-53f7a8fd914a", type: "sell", score: 85 },
-  { id: 6, name: "Sensor Pack — 40 units", category: "Electronics", condition: "Good", price: 40, seller: "Nour A.", rating: 4.5, location: "Lab 1", img: "1581092918056-0c4c3acd3789", type: "exchange", score: 89 },
-];
-
 const chatHistory = [
   { role: "ai", text: "Hello! I am the Swapy AI Repair Assistant. Describe your device issue and I'll diagnose it, estimate repair vs buy-new cost, and suggest campus helpers if needed." },
 ];
@@ -188,6 +180,7 @@ const chatHistory = [
 const navItems = [
   { icon: Home, label: "Dashboard", page: "dashboard" as Page },
   { icon: ShoppingBag, label: "Marketplace", page: "marketplace" as Page },
+  { icon: Package, label: "My Deals", page: "deals" as Page },
   { icon: Cpu, label: "Tech Hub", page: "tech-hub" as Page },
   { icon: Wrench, label: "AI Repair", page: "repair" as Page },
   { icon: Leaf, label: "Sustainability", page: "sustainability" as Page },
@@ -251,28 +244,55 @@ const isTechHubListing = (listing: ApiListing) => {
     || /arduino|raspberry|sensor|\bpi\b/.test(hay);
 };
 
+const transactionTypeFromListing = (listingType: string): "SALE" | "EXCHANGE" | "DONATION" => {
+  const t = listingType.toUpperCase();
+  if (t === "EXCHANGE") return "EXCHANGE";
+  if (t === "DONATION") return "DONATION";
+  return "SALE";
+};
+
+const listingCtaLabel = (listingType: string) => {
+  const t = transactionTypeFromListing(listingType);
+  if (t === "EXCHANGE") return "Request exchange";
+  if (t === "DONATION") return "Claim donation";
+  return "Buy";
+};
+
 const requestListingTransaction = async (
   listing: ApiListing,
   session: AuthSession,
-  transactionType: "SALE" | "EXCHANGE" | "DONATION",
+  transactionType?: "SALE" | "EXCHANGE" | "DONATION",
 ) => {
   if (listing.owner?.id === session.user.id) {
     alert("You cannot request a transaction on your own listing.");
     return;
   }
+  const type = transactionType ?? transactionTypeFromListing(listing.listingType);
   try {
     await apiFetch("/marketplace/transactions", {
       method: "POST",
+      token: session.accessToken,
       body: {
         listingId: listing.id,
-        requesterId: session.user.id,
-        transactionType,
-        agreedPrice: listing.price != null && listing.price !== "" ? Number(listing.price) : undefined,
+        transactionType: type,
       },
     });
-    alert("Request sent successfully.");
+    alert("Request sent. Track it in My Deals.");
   } catch (err) {
     alert(err instanceof Error ? err.message : "Failed to create transaction");
+  }
+};
+
+const deleteListing = async (listingId: string, session: AuthSession, onDone?: () => void) => {
+  if (!confirm("Delete this listing?")) return;
+  try {
+    await apiFetch(`/marketplace/listings/${listingId}`, {
+      method: "DELETE",
+      token: session.accessToken,
+    });
+    onDone?.();
+  } catch (err) {
+    alert(err instanceof Error ? err.message : "Failed to delete listing");
   }
 };
 
@@ -294,19 +314,6 @@ const Pill = ({ children, color = "teal" }: { children: ReactNode; color?: PillC
 const Card = ({ children, className = "" }: { children: ReactNode; className?: string }) => (
   <div className={`bg-[#1E293B] border border-white/[0.07] rounded-[18px] ${className}`}>{children}</div>
 );
-
-const ProgressRing = ({ pct, color, size = 48 }: { pct: number; color: string; size?: number }) => {
-  const r = 15.9;
-  const circ = 2 * Math.PI * r;
-  const dash = (pct / 100) * circ;
-  return (
-    <svg width={size} height={size} viewBox="0 0 36 36" style={{ transform: "rotate(-90deg)" }}>
-      <circle cx="18" cy="18" r={r} fill="none" stroke="rgba(255,255,255,0.06)" strokeWidth="3" />
-      <circle cx="18" cy="18" r={r} fill="none" stroke={color} strokeWidth="3"
-        strokeDasharray={`${dash} ${circ - dash}`} strokeLinecap="round" />
-    </svg>
-  );
-};
 
 const TooltipStyle = { backgroundColor: "#1E293B", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 12, fontSize: 11, color: "#fff" };
 
@@ -749,7 +756,7 @@ const LoginPage = ({ nav, onAuthSuccess }: { nav: (p: Page) => void; onAuthSucce
             </button>
           </form>
 
-          {tab === "login" && (
+          {tab === "login" && import.meta.env.DEV && (
             <div className="mt-4 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2.5 text-[11px] text-slate-400 space-y-1">
               <p className="text-slate-300 font-medium">Local demo accounts</p>
               <p>sarah.chen@campus.edu / password123</p>
@@ -775,25 +782,58 @@ const LoginPage = ({ nav, onAuthSuccess }: { nav: (p: Page) => void; onAuthSucce
 // ─── 3. DASHBOARD ─────────────────────────────────────────────────────────
 
 const DashboardPage = ({ nav, session }: { nav: (p: Page) => void; session?: AuthSession }) => {
+  const [listingCount, setListingCount] = useState<number | null>(null);
+  const [pendingDeals, setPendingDeals] = useState<number | null>(null);
+  const [repairCount, setRepairCount] = useState<number | null>(null);
+  const [moneySaved, setMoneySaved] = useState<number | null>(null);
+  const [co2Saved, setCo2Saved] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    setLoading(true);
+    Promise.allSettled([
+      apiFetch<ApiListing[]>("/marketplace/listings?mine=true", { token: session.accessToken }),
+      apiFetch<{ id: string; status: string }[]>("/marketplace/transactions", { token: session.accessToken }),
+      apiFetch<{
+        co2KgAvoided: number | string;
+        moneySaved: number | string;
+      }>(`/sustainability/dashboard?userId=${session.user.id}`),
+      apiFetch<RepairTicket[]>("/repair/tickets", { token: session.accessToken }),
+    ]).then(([listingsRes, txsRes, dashRes, ticketsRes]) => {
+      if (cancelled) return;
+      if (listingsRes.status === "fulfilled") setListingCount(listingsRes.value.length);
+      if (txsRes.status === "fulfilled") {
+        setPendingDeals(txsRes.value.filter((t) => t.status === "REQUESTED" || t.status === "ACCEPTED").length);
+      }
+      if (dashRes.status === "fulfilled") {
+        setMoneySaved(Number(dashRes.value.moneySaved ?? 0));
+        setCo2Saved(Number(dashRes.value.co2KgAvoided ?? 0));
+      }
+      if (ticketsRes.status === "fulfilled") setRepairCount(ticketsRes.value.length);
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [session]);
+
   const kpis = [
-    { title: "Active Listings", value: "7", change: "+2", icon: Package, color: "#2EC4C3" },
-    { title: "Donations Made", value: "12", change: "+3", icon: Heart, color: "#EC4899" },
-    { title: "Exchanges", value: "5", change: "+1", icon: RefreshCw, color: "#3B82F6" },
-    { title: "Rep Score", value: "4.87", change: "+0.12", icon: Star, color: "#F59E0B" },
-  ];
-  const activities = [
-    { icon: CheckCircle, text: 'Your "Arduino Mega" was sold to Karim B.', time: "2h ago", color: "#10B981" },
-    { icon: RefreshCw, text: 'Exchange request from Lina T. for Raspberry Pi', time: "5h ago", color: "#3B82F6" },
-    { icon: Heart, text: 'You donated "Engineering Maths Vol.I" to the library', time: "1d ago", color: "#EC4899" },
-    { icon: Award, text: 'New badge earned: Repair Expert Level 2', time: "2d ago", color: "#F59E0B" },
+    { title: "Active Listings", value: loading ? "…" : String(listingCount ?? 0), change: listingCount === 0 ? "List something on Marketplace" : "Your items", icon: Package, color: "#2EC4C3" },
+    { title: "Pending Deals", value: loading ? "…" : String(pendingDeals ?? 0), change: pendingDeals === 0 ? "No open requests" : "Check My Deals", icon: RefreshCw, color: "#3B82F6" },
+    { title: "Money Saved", value: loading ? "…" : formatMetric(moneySaved, "", "€"), change: (moneySaved ?? 0) === 0 ? "Complete swaps to track savings" : "From campus reuse", icon: DollarSign, color: "#F59E0B" },
+    { title: "Repair Tickets", value: loading ? "…" : String(repairCount ?? 0), change: repairCount === 0 ? "Diagnose a device anytime" : "Open in AI Repair", icon: Wrench, color: "#8B5CF6" },
   ];
   const greetName = session?.user.firstName ?? "there";
+  const pendingLabel = pendingDeals == null
+    ? "Loading your campus activity…"
+    : pendingDeals === 0
+      ? "No pending deals — you're all caught up"
+      : `You have ${pendingDeals} pending deal${pendingDeals === 1 ? "" : "s"}`;
 
   return (
     <AppLayout active="dashboard" nav={nav} title="Dashboard">
       <div className="mb-5">
         <h1 className="text-xl font-bold text-white">Good morning, {greetName} 👋</h1>
-        <p className="text-slate-400 text-xs mt-0.5">Friday, 4 July 2025 · You have 3 pending exchanges</p>
+        <p className="text-slate-400 text-xs mt-0.5">{pendingLabel}{(co2Saved ?? 0) > 0 ? ` · ${formatMetric(co2Saved, " kg")} CO₂ avoided` : ""}</p>
       </div>
 
       {/* KPI cards */}
@@ -807,7 +847,7 @@ const DashboardPage = ({ nav, session }: { nav: (p: Page) => void; session?: Aut
               </div>
             </div>
             <p className="text-2xl font-extrabold text-white">{value}</p>
-            <p className="text-[11px] text-emerald-400 mt-1 font-medium">{change} this week</p>
+            <p className="text-[11px] text-slate-400 mt-1 font-medium">{change}</p>
           </Card>
         ))}
       </div>
@@ -820,7 +860,7 @@ const DashboardPage = ({ nav, session }: { nav: (p: Page) => void; session?: Aut
               <p className="text-white text-sm font-semibold">CO₂ Saved Over Time</p>
               <p className="text-slate-400 text-xs">Cumulative kg avoided this academic year</p>
             </div>
-            <Pill color="green">112 kg total</Pill>
+            <Pill color="green">{formatMetric(co2Saved, " kg")} total</Pill>
           </div>
           <ResponsiveContainer width="100%" height={160}>
             <AreaChart data={co2Data}>
@@ -839,18 +879,22 @@ const DashboardPage = ({ nav, session }: { nav: (p: Page) => void; session?: Aut
         </Card>
 
         <Card className="p-4">
-          <p className="text-white text-sm font-semibold mb-3">Recent Activity</p>
+          <p className="text-white text-sm font-semibold mb-3">Quick Links</p>
           <div className="space-y-3">
-            {activities.map(({ icon: Icon, text, time, color }, i) => (
-              <div key={i} className="flex gap-2.5 items-start">
+            {[
+              { icon: Package, text: "Track requests in My Deals", color: "#2EC4C3", page: "deals" as Page },
+              { icon: ShoppingBag, text: "Browse campus marketplace", color: "#3B82F6", page: "marketplace" as Page },
+              { icon: Wrench, text: "Diagnose a device with AI Repair", color: "#F59E0B", page: "repair" as Page },
+              { icon: Leaf, text: "See your sustainability impact", color: "#10B981", page: "sustainability" as Page },
+            ].map(({ icon: Icon, text, color, page: target }) => (
+              <button key={text} type="button" onClick={() => nav(target)} className="flex gap-2.5 items-start w-full text-left hover:opacity-90">
                 <div className="w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5" style={{ backgroundColor: `${color}15` }}>
                   <Icon size={12} style={{ color }} />
                 </div>
                 <div className="min-w-0">
                   <p className="text-slate-200 text-[11px] leading-snug">{text}</p>
-                  <p className="text-slate-500 text-[10px] mt-0.5">{time}</p>
                 </div>
-              </div>
+              </button>
             ))}
           </div>
         </Card>
@@ -864,7 +908,7 @@ const DashboardPage = ({ nav, session }: { nav: (p: Page) => void; session?: Aut
               <p className="text-white text-sm font-semibold">Money Saved</p>
               <p className="text-slate-400 text-xs">Cumulative € saved through swaps and donations</p>
             </div>
-            <Pill color="amber">€2,450 total</Pill>
+            <Pill color="amber">{formatMetric(moneySaved, "", "€")} total</Pill>
           </div>
           <ResponsiveContainer width="100%" height={160}>
             <AreaChart data={moneyData}>
@@ -889,13 +933,13 @@ const DashboardPage = ({ nav, session }: { nav: (p: Page) => void; session?: Aut
           </div>
           <div className="space-y-2">
             {[
-              { text: "List your old lab reports — 12 students nearby are looking.", action: "List Now" },
-              { text: "Your ESP32 kit is in high demand this semester.", action: "Price Check" },
-              { text: "Donate 2 more items to reach Eco Pro Level 3.", action: "Donate" },
-            ].map(({ text, action }) => (
-              <div key={action} className="bg-white/[0.03] rounded-xl p-3 border border-white/[0.06] hover:border-[#2EC4C3]/20 transition-colors cursor-pointer">
+              { text: "List unused lab gear — students nearby are often looking.", action: "List Now", page: "marketplace" as Page },
+              { text: "Open My Deals to accept or complete pending requests.", action: "My Deals", page: "deals" as Page },
+              { text: "Use AI Repair before buying a replacement device.", action: "Repair", page: "repair" as Page },
+            ].map(({ text, action, page: target }) => (
+              <div key={action} className="bg-white/[0.03] rounded-xl p-3 border border-white/[0.06] hover:border-[#2EC4C3]/20 transition-colors">
                 <p className="text-slate-300 text-[11px] leading-snug mb-1.5">{text}</p>
-                <button className="text-[#2EC4C3] text-[10px] font-bold hover:underline">{action} →</button>
+                <button type="button" onClick={() => nav(target)} className="text-[#2EC4C3] text-[10px] font-bold hover:underline">{action} →</button>
               </div>
             ))}
           </div>
@@ -906,9 +950,6 @@ const DashboardPage = ({ nav, session }: { nav: (p: Page) => void; session?: Aut
 };
 
 // ─── 4. MARKETPLACE ───────────────────────────────────────────────────────
-
-const typeColor: Record<string, PillColor> = { sell: "teal", exchange: "blue", donate: "green" };
-const typeLabel: Record<string, string> = { sell: "Sale", exchange: "Exchange", donate: "Free" };
 
 const MarketplacePage = ({
   nav,
@@ -935,6 +976,7 @@ const MarketplacePage = ({
     listingType: "SALE",
     price: "",
     location: "",
+    imageUrl: "",
   });
   const [submitting, setSubmitting] = useState(false);
 
@@ -987,8 +1029,8 @@ const MarketplacePage = ({
     try {
       await apiFetch("/marketplace/listings", {
         method: "POST",
+        token: session.accessToken,
         body: {
-          userId: session.user.id,
           categoryId: form.categoryId,
           title: form.title,
           description: form.description,
@@ -996,10 +1038,11 @@ const MarketplacePage = ({
           listingType: form.listingType,
           price: form.price !== "" ? Number(form.price) : undefined,
           location: form.location,
+          ...(form.imageUrl.trim() ? { imageUrl: form.imageUrl.trim() } : {}),
         },
       });
       setShowForm(false);
-      setForm({ title: "", description: "", categoryId: "", condition: "GOOD", listingType: "SALE", price: "", location: "" });
+      setForm({ title: "", description: "", categoryId: "", condition: "GOOD", listingType: "SALE", price: "", location: "", imageUrl: "" });
       await loadData();
     } catch (err) {
       alert(err instanceof Error ? err.message : "Failed to create listing");
@@ -1072,6 +1115,7 @@ const MarketplacePage = ({
                 <input type="number" min={0} step="0.01" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="Price (€)" className="bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none" />
                 <input required value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Location" className="bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none" />
               </div>
+              <input value={form.imageUrl} onChange={(e) => setForm({ ...form, imageUrl: e.target.value })} placeholder="Image URL (optional)" className="w-full bg-white/[0.04] border border-white/[0.08] rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-[#2EC4C3]/40" />
               <div className="flex gap-2 pt-1">
                 <button type="button" onClick={() => setShowForm(false)} className="flex-1 border border-white/[0.12] text-slate-300 py-2 rounded-xl text-xs">Cancel</button>
                 <button type="submit" disabled={submitting} className="flex-1 bg-[#2EC4C3] text-[#0F172A] font-bold py-2 rounded-xl text-xs disabled:opacity-60">{submitting ? "Saving…" : "Publish"}</button>
@@ -1123,11 +1167,28 @@ const MarketplacePage = ({
                   </div>
                 </div>
                 <div className="flex border-t border-white/[0.06]">
-                  <button onClick={(e) => { e.stopPropagation(); void requestListingTransaction(p, session, "SALE"); }} className="flex-1 py-2 text-[10px] font-bold text-[#2EC4C3] hover:bg-[#2EC4C3]/10 transition-colors">Buy</button>
-                  <div className="w-px bg-white/[0.06]" />
-                  <button onClick={(e) => { e.stopPropagation(); void requestListingTransaction(p, session, "EXCHANGE"); }} className="flex-1 py-2 text-[10px] font-bold text-[#3B82F6] hover:bg-[#3B82F6]/10 transition-colors">Exchange</button>
-                  <div className="w-px bg-white/[0.06]" />
-                  <button onClick={(e) => { e.stopPropagation(); void requestListingTransaction(p, session, "DONATION"); }} className="flex-1 py-2 text-[10px] font-bold text-[#10B981] hover:bg-[#10B981]/10 transition-colors">Donate</button>
+                  {p.owner?.id === session.user.id ? (
+                    <>
+                      <span className="flex-1 py-2 text-[10px] font-bold text-slate-400 text-center">Your listing</span>
+                      <div className="w-px bg-white/[0.06]" />
+                      <button
+                        onClick={(e) => { e.stopPropagation(); void deleteListing(p.id, session, () => void loadData()); }}
+                        className="flex-1 py-2 text-[10px] font-bold text-red-400 hover:bg-red-400/10 transition-colors"
+                      >
+                        Delete
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void requestListingTransaction(p, session, transactionTypeFromListing(p.listingType));
+                      }}
+                      className="flex-1 py-2 text-[10px] font-bold text-[#2EC4C3] hover:bg-[#2EC4C3]/10 transition-colors"
+                    >
+                      {listingCtaLabel(p.listingType)}
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -1233,18 +1294,27 @@ const ProductPage = ({ nav, session, listingId }: { nav: (p: Page) => void; sess
             </Card>
 
             <div className="flex gap-2.5">
-              <button
-                onClick={() => void requestListingTransaction(listing, session, "SALE")}
-                className="flex-1 bg-[#2EC4C3] text-[#0F172A] font-bold py-3 rounded-xl text-sm hover:bg-[#2EC4C3]/90 transition-all shadow-[0_0_20px_rgba(46,196,195,0.35)]"
-              >
-                Buy Now · {formatListingPrice(listing.price)}
-              </button>
-              <button
-                onClick={() => void requestListingTransaction(listing, session, "EXCHANGE")}
-                className="flex-1 border border-[#3B82F6]/40 text-[#3B82F6] font-bold py-3 rounded-xl text-sm hover:bg-[#3B82F6]/10 transition-all"
-              >
-                Propose Exchange
-              </button>
+              {listing.owner?.id === session.user.id ? (
+                <>
+                  <div className="flex-1 border border-white/[0.12] text-slate-300 font-bold py-3 rounded-xl text-sm text-center">
+                    Your listing
+                  </div>
+                  <button
+                    onClick={() => void deleteListing(listing.id, session, () => nav("marketplace"))}
+                    className="flex-1 border border-red-400/40 text-red-400 font-bold py-3 rounded-xl text-sm hover:bg-red-400/10 transition-all"
+                  >
+                    Delete
+                  </button>
+                </>
+              ) : (
+                <button
+                  onClick={() => void requestListingTransaction(listing, session, transactionTypeFromListing(listing.listingType))}
+                  className="flex-1 bg-[#2EC4C3] text-[#0F172A] font-bold py-3 rounded-xl text-sm hover:bg-[#2EC4C3]/90 transition-all shadow-[0_0_20px_rgba(46,196,195,0.35)]"
+                >
+                  {listingCtaLabel(listing.listingType)}
+                  {transactionTypeFromListing(listing.listingType) === "SALE" ? ` · ${formatListingPrice(listing.price)}` : ""}
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1412,7 +1482,14 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
         data.estimatedReplacementCost ? `new €${data.estimatedReplacementCost}` : null,
         data.suggestedAction ? `suggest: ${data.suggestedAction}` : null,
       ].filter(Boolean).join(" · ");
-      setMsgs((m) => [...m, { role: "ai", text: `${data.reply}${meta ? `\n\n_${meta}_` : ""}` }]);
+      let tip = "";
+      const action = (data.suggestedAction ?? "").toLowerCase();
+      if (action.includes("ask_helper") || action.includes("helper")) {
+        tip = "\n\nTip: open Community to find a helper";
+      } else if (action.includes("repair")) {
+        tip = "\n\nTip: use the ticket form below to start a repair diagnosis";
+      }
+      setMsgs((m) => [...m, { role: "ai", text: `${data.reply}${meta ? `\n\n_${meta}_` : ""}${tip}` }]);
     } catch (err) {
       setMsgs((m) => [...m, { role: "ai", text: err instanceof Error ? err.message : "Chat unavailable right now." }]);
     } finally {
@@ -1589,11 +1666,11 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
                     </div>
                     <div className="bg-white/[0.03] rounded-xl p-2 text-center border border-white/[0.06]">
                       <p className="text-[9px] text-slate-400 mb-0.5">Repair Cost</p>
-                      <p className="text-[#2EC4C3] text-[11px] font-bold">${ticket.estimatedRepairCost}</p>
+                      <p className="text-[#2EC4C3] text-[11px] font-bold">€{ticket.estimatedRepairCost}</p>
                     </div>
                     <div className="bg-white/[0.03] rounded-xl p-2 text-center border border-white/[0.06]">
                       <p className="text-[9px] text-slate-400 mb-0.5">Replacement</p>
-                      <p className="text-white text-[11px] font-bold">${ticket.estimatedReplacementCost}</p>
+                      <p className="text-white text-[11px] font-bold">€{ticket.estimatedReplacementCost}</p>
                     </div>
                   </div>
                   {ticket.status !== "CANCELLED" && ticket.status !== "RESOLVED" && (
@@ -1667,12 +1744,12 @@ const SustainabilityPage = ({ nav, session }: { nav: (p: Page) => void; session:
   }, [session.user?.id]);
 
   const metrics = [
-    { label: "CO₂ Avoided", value: formatMetric(dash?.co2KgAvoided, " kg"), icon: Wind, color: "#2EC4C3", pct: 87 },
-    { label: "E-waste Reduced", value: formatMetric(dash?.ewasteKgReduced, " kg"), icon: Recycle, color: "#3B82F6", pct: 73 },
-    { label: "Money Saved", value: formatMetric(dash?.moneySaved, "", "€"), icon: DollarSign, color: "#F59E0B", pct: 91 },
-    { label: "Impact Events", value: formatMetric(dash?.impactEvents, ""), icon: Wrench, color: "#10B981", pct: 66 },
-    { label: "Water Saved", value: formatMetric(dash?.waterLitersSaved, " L"), icon: Heart, color: "#EC4899", pct: 78 },
-    { label: "Waste Reduced", value: formatMetric(dash?.ewasteKgReduced, " kg"), icon: Leaf, color: "#8B5CF6", pct: 82 },
+    { label: "CO₂ Avoided", value: formatMetric(dash?.co2KgAvoided, " kg"), icon: Wind, color: "#2EC4C3" },
+    { label: "E-waste Reduced", value: formatMetric(dash?.ewasteKgReduced, " kg"), icon: Recycle, color: "#3B82F6" },
+    { label: "Money Saved", value: formatMetric(dash?.moneySaved, "", "€"), icon: DollarSign, color: "#F59E0B" },
+    { label: "Impact Events", value: formatMetric(dash?.impactEvents, ""), icon: Wrench, color: "#10B981" },
+    { label: "Water Saved", value: formatMetric(dash?.waterLitersSaved, " L"), icon: Heart, color: "#EC4899" },
+    { label: "Waste Reduced", value: formatMetric(dash?.ewasteKgReduced, " kg"), icon: Leaf, color: "#8B5CF6" },
   ];
 
   return (
@@ -1685,22 +1762,15 @@ const SustainabilityPage = ({ nav, session }: { nav: (p: Page) => void; session:
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-4">
-        {metrics.map(({ label, value, icon: Icon, color, pct }) => (
+        {metrics.map(({ label, value, icon: Icon, color }) => (
           <Card key={label} className="p-4">
             <div className="flex items-center justify-between mb-3">
               <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: `${color}15` }}>
                 <Icon size={15} style={{ color }} />
               </div>
-              <div className="relative flex items-center justify-center">
-                <ProgressRing pct={pct} color={color} size={38} />
-                <span className="absolute text-[8px] font-bold" style={{ color }}>{pct}%</span>
-              </div>
             </div>
             <p className="text-xl font-extrabold text-white">{loading ? "—" : value}</p>
             <p className="text-slate-400 text-[11px] mt-0.5">{label}</p>
-            <div className="mt-2.5 h-1 bg-white/[0.06] rounded-full overflow-hidden">
-              <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: color }} />
-            </div>
           </Card>
         ))}
       </div>
@@ -1794,6 +1864,42 @@ const SustainabilityPage = ({ nav, session }: { nav: (p: Page) => void; session:
 // ─── 8. USER PROFILE ──────────────────────────────────────────────────────
 
 const ProfilePage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSession }) => {
+  const [mineListings, setMineListings] = useState<ApiListing[]>([]);
+  const [profile, setProfile] = useState<{
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    totalPoints?: number;
+    reputationScore?: number | string;
+  } | null>(null);
+  const [loadingListings, setLoadingListings] = useState(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingListings(true);
+    Promise.allSettled([
+      apiFetch<ApiListing[]>("/marketplace/listings?mine=true", { token: session.accessToken }),
+      apiFetch<{
+        firstName: string;
+        lastName: string;
+        email: string;
+        totalPoints: number;
+        reputationScore: number | string;
+      }>(`/users/${session.user.id}`),
+    ]).then(([listingsRes, userRes]) => {
+      if (cancelled) return;
+      if (listingsRes.status === "fulfilled") setMineListings(listingsRes.value);
+      if (userRes.status === "fulfilled") setProfile(userRes.value);
+    }).finally(() => { if (!cancelled) setLoadingListings(false); });
+    return () => { cancelled = true; };
+  }, [session]);
+
+  const displayName = profile
+    ? `${profile.firstName ?? ""} ${profile.lastName ?? ""}`.trim() || getDisplayName(session.user)
+    : getDisplayName(session.user);
+  const email = profile?.email ?? session.user.email;
+  const points = profile?.totalPoints ?? 0;
+  const rep = profile?.reputationScore != null ? Number(profile.reputationScore) : null;
   const badges = [
     { icon: Award, label: "Eco Contributor", sub: "Level 3", color: "#2EC4C3" },
     { icon: Wrench, label: "Repair Expert", sub: "Level 2", color: "#3B82F6" },
@@ -1811,16 +1917,17 @@ const ProfilePage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSe
             <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-400 rounded-full border-2 border-[#1E293B]" />
           </div>
           <div className="flex-1 min-w-0">
-            <h2 className="text-xl font-bold text-white">{getDisplayName(session.user)}</h2>
-            <p className="text-slate-400 text-sm mt-0.5">{session.user.email}</p>
+            <h2 className="text-xl font-bold text-white">{displayName}</h2>
+            <p className="text-slate-400 text-sm mt-0.5">{email}</p>
             <div className="flex items-center gap-2 mt-2 flex-wrap">
               <Pill color="teal">{session.user.role === "ADMIN" ? "Admin" : "Student"}</Pill>
-              <Pill color="amber">Level 8</Pill>
-              <div className="flex items-center gap-1">
-                <Star size={11} className="text-[#F59E0B] fill-[#F59E0B]" />
-                <span className="text-white text-xs font-semibold">4.87</span>
-                <span className="text-slate-400 text-xs">(47 reviews)</span>
-              </div>
+              <Pill color="amber">{points.toLocaleString()} XP</Pill>
+              {rep != null && Number.isFinite(rep) && (
+                <div className="flex items-center gap-1">
+                  <Star size={11} className="text-[#F59E0B] fill-[#F59E0B]" />
+                  <span className="text-white text-xs font-semibold">{rep.toFixed(1)}</span>
+                </div>
+              )}
             </div>
           </div>
           <button className="border border-white/[0.12] text-slate-300 px-4 py-2 rounded-xl text-xs hover:bg-white/[0.04] transition-colors flex-shrink-0">
@@ -1828,28 +1935,17 @@ const ProfilePage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSe
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-3 mt-5 pt-5 border-t border-white/[0.06]">
+        <div className="grid grid-cols-3 gap-3 mt-5 pt-5 border-t border-white/[0.06]">
           {[
-            { label: "Transactions", value: "47" },
-            { label: "CO₂ Saved", value: "23 kg" },
-            { label: "Money Saved", value: "€840" },
-            { label: "Sustainability", value: "88%" },
+            { label: "My Listings", value: String(mineListings.length) },
+            { label: "Points", value: points.toLocaleString() },
+            { label: "Reputation", value: rep != null && Number.isFinite(rep) ? rep.toFixed(1) : "—" },
           ].map(({ label, value }) => (
             <div key={label} className="text-center">
               <p className="text-lg font-extrabold text-white">{value}</p>
               <p className="text-slate-400 text-[10px] mt-0.5">{label}</p>
             </div>
           ))}
-        </div>
-
-        <div className="mt-4">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs text-slate-400">XP Progress · Level 8 → 9</span>
-            <span className="text-xs text-[#2EC4C3] font-bold">2,840 / 3,200 XP</span>
-          </div>
-          <div className="h-2 bg-white/[0.06] rounded-full overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-[#2EC4C3] to-[#3B82F6] rounded-full" style={{ width: "88.75%" }} />
-          </div>
         </div>
       </Card>
 
@@ -1874,16 +1970,9 @@ const ProfilePage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSe
           <Card className="p-4 border-[#F59E0B]/15">
             <div className="flex items-center gap-2 mb-3">
               <Flame size={14} className="text-[#F59E0B]" />
-              <p className="text-white text-sm font-semibold">Daily Streak</p>
+              <p className="text-white text-sm font-semibold">Campus tip</p>
             </div>
-            <div className="flex items-center justify-between mb-2">
-              <div>
-                <span className="text-4xl font-extrabold text-white">14</span>
-                <span className="text-slate-400 text-sm ml-1">days</span>
-              </div>
-              <Flame size={32} className="text-[#F59E0B] opacity-80" />
-            </div>
-            <p className="text-slate-400 text-[10px] leading-relaxed">7 more days to unlock the Eco Champion badge and 200 bonus XP.</p>
+            <p className="text-slate-400 text-[10px] leading-relaxed">Complete deals and repairs to earn XP. Check My Deals for pending requests.</p>
           </Card>
         </div>
 
@@ -1891,48 +1980,37 @@ const ProfilePage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSe
         <div className="lg:col-span-2 space-y-3">
           <Card className="p-4">
             <div className="flex items-center justify-between mb-3">
-              <p className="text-white text-sm font-semibold">Active Listings</p>
-              <button className="text-[#2EC4C3] text-xs hover:underline font-medium">View all 7 →</button>
+              <p className="text-white text-sm font-semibold">My Listings</p>
+              <button type="button" onClick={() => nav("marketplace")} className="text-[#2EC4C3] text-xs hover:underline font-medium">
+                {mineListings.length > 0 ? `View marketplace →` : "List an item →"}
+              </button>
             </div>
             <div className="space-y-2">
-              {products.slice(0, 3).map(p => (
-                <div key={p.id} onClick={() => nav("product")}
-                  className="flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.05] transition-colors cursor-pointer">
-                  <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#111827] flex-shrink-0">
-                    <img src={`https://images.unsplash.com/photo-${p.img}?w=80&h=80&fit=crop&auto=format`} alt={p.name} className="w-full h-full object-cover" />
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-white text-xs font-semibold truncate">{p.name}</p>
-                    <p className="text-slate-400 text-[10px]">{p.category} · {p.condition}</p>
-                  </div>
-                  <div className="text-right flex-shrink-0">
-                    <p className="text-[#2EC4C3] text-sm font-bold">{p.price === 0 ? "Free" : `€${p.price}`}</p>
-                    <Pill color={typeColor[p.type]}>{typeLabel[p.type]}</Pill>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-
-          <Card className="p-4">
-            <p className="text-white text-sm font-semibold mb-3">Recent Activity</p>
-            <div className="space-y-3">
-              {[
-                { icon: CheckCircle, text: 'Sold "Arduino Mega" to Karim B. for €25', time: "2 hours ago", color: "#10B981" },
-                { icon: Award, text: "Earned badge: Repair Expert Level 2", time: "Yesterday", color: "#F59E0B" },
-                { icon: Heart, text: 'Donated "Engineering Maths Vol.I" to library', time: "2 days ago", color: "#EC4899" },
-                { icon: Star, text: "Received 5-star review from Sara M.", time: "3 days ago", color: "#2EC4C3" },
-              ].map(({ icon: Icon, text, time, color }, i) => (
-                <div key={i} className="flex gap-3 items-start">
-                  <div className="w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 mt-0.5" style={{ backgroundColor: `${color}15` }}>
-                    <Icon size={11} style={{ color }} />
-                  </div>
-                  <div>
-                    <p className="text-slate-200 text-[11px] leading-snug">{text}</p>
-                    <p className="text-slate-500 text-[10px] mt-0.5">{time}</p>
-                  </div>
-                </div>
-              ))}
+              {loadingListings ? (
+                <p className="text-slate-400 text-xs text-center py-6">Loading your listings…</p>
+              ) : mineListings.length === 0 ? (
+                <p className="text-slate-400 text-xs text-center py-6">No listings yet. Publish something on Marketplace.</p>
+              ) : (
+                mineListings.slice(0, 6).map((p) => {
+                  const pill = listingTypePill(p.listingType);
+                  return (
+                    <div key={p.id} onClick={() => { /* open via marketplace id path */ nav("marketplace"); }}
+                      className="flex items-center gap-3 p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.05] transition-colors cursor-pointer">
+                      <div className="w-11 h-11 rounded-xl overflow-hidden bg-[#111827] flex-shrink-0">
+                        <img src={listingImageSrc(p, 80, 80)} alt={p.title} className="w-full h-full object-cover" />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-white text-xs font-semibold truncate">{p.title}</p>
+                        <p className="text-slate-400 text-[10px]">{p.category?.name} · {p.condition.replace(/_/g, " ")}</p>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        <p className="text-[#2EC4C3] text-sm font-bold">{formatListingPrice(p.price)}</p>
+                        <Pill color={pill.color}>{pill.label}</Pill>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
             </div>
           </Card>
         </div>
@@ -2040,6 +2118,11 @@ export default function App() {
     return <RepairPage nav={nav} session={session} />;
   }
   if (page === "sustainability") return <SustainabilityPage nav={nav} session={session!} />;
+  if (page === "deals") return (
+    <AppLayout active="deals" nav={nav} title="My Deals">
+      <DealsInboxContent session={session!} />
+    </AppLayout>
+  );
   if (page === "community") return (
     <AppLayout active="community" nav={nav} title="Community Skills">
       <CommunitySkillsContent session={session!} />

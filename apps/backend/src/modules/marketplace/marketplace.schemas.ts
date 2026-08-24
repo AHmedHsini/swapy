@@ -10,7 +10,6 @@ export const createCategorySchema = z.object({
 });
 
 export const createListingSchema = z.object({
-  userId: z.string().min(1),
   categoryId: z.string().min(1),
   title: z.string().trim().min(2).max(160),
   description: z.string().trim().min(5),
@@ -37,18 +36,21 @@ export const listListingsQuerySchema = z.object({
   status: z.nativeEnum(ListingStatus).optional(),
   categoryId: z.string().min(1).optional(),
   listingType: z.nativeEnum(ListingType).optional(),
-  search: z.string().trim().min(1).optional()
+  ownerId: z.string().min(1).optional(),
+  search: z.string().trim().min(1).optional(),
+  mine: z
+    .union([z.literal("true"), z.literal("false")])
+    .optional()
+    .transform((v) => v === "true")
 });
 
 export const createFeedbackSchema = z.object({
-  reviewerId: z.string().min(1),
   rating: z.coerce.number().int().min(1).max(5),
   comment: z.string().trim().max(1000).optional()
 });
 
 export const createTransactionSchema = z.object({
   listingId: z.string().min(1),
-  requesterId: z.string().min(1),
   transactionType: z.nativeEnum(TransactionType),
   agreedPrice: z.coerce.number().nonnegative().optional(),
   offeredListingId: z.string().min(1).optional(),
@@ -56,7 +58,12 @@ export const createTransactionSchema = z.object({
 });
 
 export const updateTransactionStatusSchema = z.object({
-  status: z.nativeEnum(TransactionStatus)
+  status: z.enum([
+    TransactionStatus.ACCEPTED,
+    TransactionStatus.REJECTED,
+    TransactionStatus.COMPLETED,
+    TransactionStatus.CANCELLED
+  ])
 });
 
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
@@ -66,4 +73,3 @@ export type ListListingsQuery = z.infer<typeof listListingsQuerySchema>;
 export type CreateFeedbackInput = z.infer<typeof createFeedbackSchema>;
 export type CreateTransactionInput = z.infer<typeof createTransactionSchema>;
 export type UpdateTransactionStatusInput = z.infer<typeof updateTransactionStatusSchema>;
-

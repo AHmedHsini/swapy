@@ -167,7 +167,7 @@ export class CommunityService {
     if (!request) throw new HttpError(404, "Help request not found");
     if (request.userId !== userId) throw new HttpError(403, "Only the requester can update this");
 
-    return prisma.helpRequest.update({
+    const updated = await prisma.helpRequest.update({
       where: { id },
       data: { status },
       include: {
@@ -176,6 +176,24 @@ export class CommunityService {
         offers: { include: { helper: publicUser } }
       }
     });
+
+    if (status === HelpRequestStatus.COMPLETED) {
+      const accepted = await prisma.helpOffer.findFirst({
+        where: { helpRequestId: id, status: HelpOfferStatus.ACCEPTED }
+      });
+      if (accepted) {
+        await prisma.user.update({
+          where: { id: accepted.helperId },
+          data: { totalPoints: { increment: 75 } }
+        });
+      }
+      await prisma.user.update({
+        where: { id: userId },
+        data: { totalPoints: { increment: 25 } }
+      });
+    }
+
+    return updated;
   }
 
   async createOffer(helpRequestId: string, helperId: string, input: CreateHelpOfferInput) {

@@ -125,7 +125,44 @@ def _analyze(text: str) -> RepairAdvice:
             "Stop using the item if you see swelling, smoke, burn marks, or liquid damage."
         )
 
-    if any(k in text for k in ("solder", "soldering", "iron")):
+    if any(k in text for k in ("esp32", "esp8266", "wifi module", "nodemcu")):
+        steps.extend(
+            [
+                "Hold BOOT while plugging USB if the board is not enumerating.",
+                "Confirm the correct COM port and USB-UART driver (CP210x/CH340).",
+                "Flash with a known-good blink sketch before debugging sensors.",
+            ]
+        )
+        difficulty = "low"
+
+    if any(k in text for k in ("3d print", "3d printer", "ender", "filament", "nozzle")):
+        steps.extend(
+            [
+                "Re-level the bed and clean the nozzle with the printer cold, then heat for a cold-pull if clogged.",
+                "Dry filament if prints are stringy or under-extruding.",
+                "Check that the PTFE tube is fully seated on Bowden setups.",
+            ]
+        )
+
+    if any(k in text for k in ("calculator", "casio", "ti-84", "graphing")):
+        steps.extend(
+            [
+                "Replace batteries and reseat them firmly.",
+                "Reset using the model’s documented reset key combo (do not pry the case open).",
+                "If the screen is blank but keys beep, the LCD contrast may be set too low.",
+            ]
+        )
+        difficulty = "low"
+
+    if any(k in text for k in ("projector", "hdmi", "monitor", "display")):
+        steps.extend(
+            [
+                "Swap HDMI/VGA cable and try another input source.",
+                "For projectors, check lamp hours / filter dust before assuming a hardware failure.",
+                "Test the same cable on a known-good display.",
+            ]
+        )
+
         steps.extend(
             [
                 "Clean the tip with a brass sponge while hot, then tin it immediately.",
@@ -147,11 +184,17 @@ def _predict(text: str) -> CostPrediction:
     resale_value = Decimal("18.00")
     replacement_cost = Decimal("35.00")
 
-    if any(k in text for k in ("arduino", "sensor", "board", "raspberry", "pi")):
+    elif any(k in text for k in ("esp32", "esp8266", "sensor", "arduino", "raspberry", "pi", "board")):
         repair_cost, resale_value, replacement_cost = (
             Decimal("5.00"),
-            Decimal("15.00"),
-            Decimal("30.00"),
+            Decimal("18.00"),
+            Decimal("28.00"),
+        )
+    elif any(k in text for k in ("3d print", "nozzle", "filament")):
+        repair_cost, resale_value, replacement_cost = (
+            Decimal("12.00"),
+            Decimal("80.00"),
+            Decimal("220.00"),
         )
     elif any(k in text for k in ("laptop", "macbook", "phone", "iphone")):
         repair_cost, resale_value, replacement_cost = (
@@ -201,7 +244,7 @@ def _rules_chat(req: ChatRequest) -> ChatResponse:
         return ChatResponse(
             reply=(
                 "I can help — tell me a bit more:\n"
-                "1. What device is it (e. and. Arduino, laptop, headphones)?\n"
+                "1. What device is it (e.g. Arduino, laptop, headphones)?\n"
                 "2. What exactly happens (no power, not detected, overheating…)?\n"
                 "3. When did it start?\n\n"
                 "Example: “My Arduino Uno is not detected when I plug it in via USB.”"

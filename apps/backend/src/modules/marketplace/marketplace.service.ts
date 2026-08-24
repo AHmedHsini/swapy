@@ -1,5 +1,6 @@
 import { ListingStatus, Prisma, TransactionStatus, TransactionType, SustainabilityAction } from "@prisma/client";
 
+import type { AuthContext } from "../../common/authenticate.js";
 import { HttpError } from "../../common/http-error.js";
 import { prisma } from "../../config/prisma.js";
 import type {
@@ -8,8 +9,7 @@ import type {
   CreateListingInput,
   ListListingsQuery,
   UpdateListingInput,
-  CreateTransactionInput,
-  UpdateTransactionStatusInput
+  CreateTransactionInput
 } from "./marketplace.schemas.js";
 
 function slugify(value: string) {
@@ -43,17 +43,15 @@ const transactionInclude = {
   owner: { select: publicUserSelect }
 } as const;
 
+function DecimalMin(a: Prisma.Decimal, b: Prisma.Decimal): Prisma.Decimal {
+  return a.lessThan(b) ? a : b;
+}
+
 export class MarketplaceService {
   async createCategory(input: CreateCategoryInput) {
     const slug = slugify(input.name);
-
     try {
-      return await prisma.category.create({
-        data: {
-          name: input.name,
-          slug
-        }
-      });
+      return await prisma.category.create({ data: { name: input.name, slug } });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         throw new HttpError(409, "A category with this name already exists");
@@ -66,25 +64,41 @@ export class MarketplaceService {
     return prisma.category.findMany({ orderBy: { name: "asc" } });
   }
 
-  async createListing(input: CreateListingInput) {
-    await this.requireUser(input.userId);
+  async createListing(actorId: string, input: CreateListingInput) {
+    await this.requireUser(actorId);
     await this.requireCategory(input.categoryId);
 
     return prisma.listing.create({
       data: {
-        ...input,
-        price: input.price === undefined ? undefined : new Prisma.Decimal(input.price)
+        userId: actorId,
+        categoryId: input.categoryId,
+        title: input.title,
+        description: input.description,
+        condition: input.condition,
+        listingType: input.listingType,
+        price: input.price === undefined ? undefined : new Prisma.Decimal(input.price),
+        imageUrl: input.imageUrl,
+        location: input.location,
+        status: ListingStatus.PUBLISHED
       },
       include: listingInclude
     });
   }
 
-  async listListings(query: ListListingsQuery) {
+  async listListings(query: ListListingsQuery, actor?: AuthContext) {
     const where: Prisma.ListingWhereInput = {
-      status: query.status ?? ListingStatus.PUBLISHED,
       categoryId: query.categoryId,
       listingType: query.listingType
     };
+
+    if (query.mine) {
+      if (!actor) throw new HttpError(401, "Authentication required");
+      where.userId = actor.id;
+      where.status = query.status ?? { not: ListingStatus.DELETED };
+    } else {
+      where.status = query.status ?? ListingStatus.PUBLISHED;
+      if (query.ownerId) where.userId = query.ownerId;
+    }
 
     if (query.search) {
       where.OR = [
@@ -105,46 +119,50 @@ export class MarketplaceService {
       where: { id, status: { not: ListingStatus.DELETED } },
       include: { ...listingInclude, feedbacks: true }
     });
-    if (!listing) {
-      throw new HttpError(404, "Listing not found");
-    }
+    if (!listing) throw new HttpError(404, "Listing not found");
     return listing;
   }
 
-  async updateListing(id: string, input: UpdateListingInput) {
-    await this.getListing(id);
-
-    if (input.categoryId) {
-      await this.requireCategory(input.categoryId);
+  async updateListing(id: string, actor: AuthContext, input: UpdateListingInput) {
+    const listing = await this.getListing(id);
+    if (listing.userId !== actor.id && actor.role !== "ADMIN") {
+      throw new HttpError(403, "You can only edit your own listings");
     }
+    if (input.categoryId) await this.requireCategory(input.categoryId);
 
     return prisma.listing.update({
       where: { id },
       data: {
         ...input,
-        price: input.price === undefined ? undefined : input.price === null ? null : new Prisma.Decimal(input.price)
+        price:
+          input.price === undefined
+            ? undefined
+            : input.price === null
+              ? null
+              : new Prisma.Decimal(input.price)
       },
       include: listingInclude
     });
   }
 
-  async deleteListing(id: string) {
-    await this.getListing(id);
+  async deleteListing(id: string, actor: AuthContext) {
+    const listing = await this.getListing(id);
+    if (listing.userId !== actor.id && actor.role !== "ADMIN") {
+      throw new HttpError(403, "You can only delete your own listings");
+    }
     await prisma.listing.update({
       where: { id },
       data: { status: ListingStatus.DELETED }
     });
   }
 
-  async submitFeedback(listingId: string, input: CreateFeedbackInput) {
+  async submitFeedback(listingId: string, reviewerId: string, input: CreateFeedbackInput) {
     await this.getListing(listingId);
-    await this.requireUser(input.reviewerId);
-
     try {
       return await prisma.feedback.create({
         data: {
           listingId,
-          reviewerId: input.reviewerId,
+          reviewerId,
           rating: input.rating,
           comment: input.comment
         }
@@ -157,90 +175,164 @@ export class MarketplaceService {
     }
   }
 
-  private async requireUser(id: string) {
-    const user = await prisma.user.findUnique({ where: { id } });
-    if (!user) {
-      throw new HttpError(404, "User not found");
-    }
-  }
-
-  private async requireCategory(id: string) {
-    const category = await prisma.category.findUnique({ where: { id } });
-    if (!category) {
-      throw new HttpError(404, "Category not found");
-    }
-  }
-
-  async createTransaction(input: CreateTransactionInput) {
-    const listing = await prisma.listing.findUnique({
-      where: { id: input.listingId }
-    });
-
-    if (!listing) {
-      throw new HttpError(404, "Listing not found");
-    }
-
+  async createTransaction(requesterId: string, input: CreateTransactionInput) {
+    const listing = await prisma.listing.findUnique({ where: { id: input.listingId } });
+    if (!listing) throw new HttpError(404, "Listing not found");
     if (listing.status !== ListingStatus.PUBLISHED) {
       throw new HttpError(400, "Listing is not available for transactions");
     }
-
-    if (listing.userId === input.requesterId) {
+    if (listing.userId === requesterId) {
       throw new HttpError(400, "You cannot request a transaction for your own listing");
     }
 
-    await this.requireUser(input.requesterId);
+    // Map listing type to transaction type when client sends mismatch
+    const expectedType =
+      listing.listingType === "DONATION"
+        ? TransactionType.DONATION
+        : listing.listingType === "EXCHANGE"
+          ? TransactionType.EXCHANGE
+          : listing.listingType === "REPAIR_SERVICE"
+            ? TransactionType.REPAIR
+            : TransactionType.SALE;
 
     if (input.offeredListingId) {
       const offered = await prisma.listing.findUnique({ where: { id: input.offeredListingId } });
-      if (!offered) {
-        throw new HttpError(404, "Offered listing not found");
+      if (!offered || offered.userId !== requesterId) {
+        throw new HttpError(400, "Offered listing must belong to you");
       }
+    }
+
+    const openExisting = await prisma.marketplaceTransaction.findFirst({
+      where: {
+        listingId: input.listingId,
+        requesterId,
+        status: { in: [TransactionStatus.REQUESTED, TransactionStatus.ACCEPTED] }
+      }
+    });
+    if (openExisting) {
+      throw new HttpError(409, "You already have an open request for this listing");
     }
 
     return prisma.marketplaceTransaction.create({
       data: {
         listingId: input.listingId,
-        requesterId: input.requesterId,
+        requesterId,
         ownerId: listing.userId,
-        transactionType: input.transactionType,
-        agreedPrice: input.agreedPrice !== undefined ? new Prisma.Decimal(input.agreedPrice) : null,
+        transactionType: expectedType,
+        agreedPrice:
+          input.agreedPrice !== undefined
+            ? new Prisma.Decimal(input.agreedPrice)
+            : listing.price,
         offeredListingId: input.offeredListingId || null,
-        scheduledLocation: input.scheduledLocation || null,
+        scheduledLocation: input.scheduledLocation || listing.location,
         status: TransactionStatus.REQUESTED
       },
       include: transactionInclude
     });
   }
 
-  async getTransaction(id: string) {
+  async getTransaction(id: string, actor?: AuthContext) {
     const transaction = await prisma.marketplaceTransaction.findUnique({
       where: { id },
       include: transactionInclude
     });
-
-    if (!transaction) {
-      throw new HttpError(404, "Transaction not found");
+    if (!transaction) throw new HttpError(404, "Transaction not found");
+    if (
+      actor &&
+      actor.role !== "ADMIN" &&
+      transaction.ownerId !== actor.id &&
+      transaction.requesterId !== actor.id
+    ) {
+      throw new HttpError(403, "Not a participant in this transaction");
     }
-
     return transaction;
   }
 
-  async updateTransactionStatus(id: string, status: TransactionStatus) {
+  async updateTransactionStatus(id: string, actor: AuthContext, status: TransactionStatus) {
     const transaction = await this.getTransaction(id);
+    const isOwner = transaction.ownerId === actor.id;
+    const isRequester = transaction.requesterId === actor.id;
+    const isAdmin = actor.role === "ADMIN";
 
-    if (transaction.status === TransactionStatus.COMPLETED || transaction.status === TransactionStatus.CANCELLED) {
-      throw new HttpError(400, `Cannot update status of a ${transaction.status.toLowerCase()} transaction`);
+    if (!isOwner && !isRequester && !isAdmin) {
+      throw new HttpError(403, "Not a participant in this transaction");
     }
 
-    if (status !== TransactionStatus.COMPLETED) {
-      return prisma.marketplaceTransaction.update({
-        where: { id },
-        data: { status },
-        include: transactionInclude
+    if (
+      transaction.status === TransactionStatus.COMPLETED ||
+      transaction.status === TransactionStatus.CANCELLED ||
+      transaction.status === TransactionStatus.REJECTED
+    ) {
+      throw new HttpError(400, `Cannot update a ${transaction.status.toLowerCase()} transaction`);
+    }
+
+    if (status === TransactionStatus.ACCEPTED || status === TransactionStatus.REJECTED) {
+      if (!isOwner && !isAdmin) throw new HttpError(403, "Only the listing owner can accept or reject");
+      if (transaction.status !== TransactionStatus.REQUESTED) {
+        throw new HttpError(400, "Only requested deals can be accepted or rejected");
+      }
+
+      return prisma.$transaction(async (tx) => {
+        const updated = await tx.marketplaceTransaction.update({
+          where: { id },
+          data: { status },
+          include: transactionInclude
+        });
+
+        if (status === TransactionStatus.ACCEPTED) {
+          await tx.listing.update({
+            where: { id: transaction.listingId },
+            data: { status: ListingStatus.RESERVED }
+          });
+          // Auto-reject other pending requests for same listing
+          await tx.marketplaceTransaction.updateMany({
+            where: {
+              listingId: transaction.listingId,
+              id: { not: id },
+              status: TransactionStatus.REQUESTED
+            },
+            data: { status: TransactionStatus.REJECTED }
+          });
+        }
+        return updated;
       });
     }
 
-    // Complete transaction flow
+    if (status === TransactionStatus.CANCELLED) {
+      if (transaction.status === TransactionStatus.ACCEPTED && !isOwner && !isRequester && !isAdmin) {
+        throw new HttpError(403, "Cannot cancel this deal");
+      }
+      return prisma.$transaction(async (tx) => {
+        const updated = await tx.marketplaceTransaction.update({
+          where: { id },
+          data: { status: TransactionStatus.CANCELLED },
+          include: transactionInclude
+        });
+        if (transaction.status === TransactionStatus.ACCEPTED) {
+          await tx.listing.update({
+            where: { id: transaction.listingId },
+            data: { status: ListingStatus.PUBLISHED }
+          });
+        }
+        return updated;
+      });
+    }
+
+    if (status === TransactionStatus.COMPLETED) {
+      if (transaction.status !== TransactionStatus.ACCEPTED) {
+        throw new HttpError(400, "Deal must be accepted before it can be completed");
+      }
+      if (!isOwner && !isRequester && !isAdmin) {
+        throw new HttpError(403, "Only participants can complete this deal");
+      }
+      return this.completeTransaction(id);
+    }
+
+    throw new HttpError(400, "Unsupported status transition");
+  }
+
+  private async completeTransaction(id: string) {
+    const transaction = await this.getTransaction(id);
     const slug = transaction.listing.category.slug;
     let co2 = new Prisma.Decimal("5.00");
     let ewaste = new Prisma.Decimal("0.50");
@@ -269,87 +361,74 @@ export class MarketplaceService {
     }
 
     return prisma.$transaction(async (tx) => {
-      // 1. Update transaction
       const updatedTx = await tx.marketplaceTransaction.update({
         where: { id },
-        data: {
-          status: TransactionStatus.COMPLETED,
-          completedAt: new Date()
-        },
+        data: { status: TransactionStatus.COMPLETED, completedAt: new Date() },
         include: transactionInclude
       });
 
-      // 2. Update listing status
       await tx.listing.update({
         where: { id: transaction.listingId },
         data: { status: ListingStatus.COMPLETED }
       });
 
-      // 3. Create impact events
-      await tx.sustainabilityImpactEvent.create({
-        data: {
-          userId: transaction.requesterId,
-          listingId: transaction.listingId,
-          transactionId: transaction.id,
-          action,
-          co2KgAvoided: co2,
-          ewasteKgReduced: ewaste,
-          waterLitersSaved: water,
-          moneySaved: money
-        }
+      await tx.sustainabilityImpactEvent.createMany({
+        data: [
+          {
+            userId: transaction.requesterId,
+            listingId: transaction.listingId,
+            transactionId: transaction.id,
+            action,
+            co2KgAvoided: co2,
+            ewasteKgReduced: ewaste,
+            waterLitersSaved: water,
+            moneySaved: money
+          },
+          {
+            userId: transaction.ownerId,
+            listingId: transaction.listingId,
+            transactionId: transaction.id,
+            action,
+            co2KgAvoided: co2,
+            ewasteKgReduced: ewaste,
+            waterLitersSaved: water,
+            moneySaved: money
+          }
+        ]
       });
 
-      await tx.sustainabilityImpactEvent.create({
-        data: {
-          userId: transaction.ownerId,
-          listingId: transaction.listingId,
-          transactionId: transaction.id,
-          action,
-          co2KgAvoided: co2,
-          ewasteKgReduced: ewaste,
-          waterLitersSaved: water,
-          moneySaved: money
-        }
-      });
+      const pointsReward = transaction.transactionType === TransactionType.DONATION ? 150 : 100;
+      const newRequesterRep = DecimalMin(
+        new Prisma.Decimal(transaction.requester.reputationScore).add("0.1"),
+        new Prisma.Decimal("5.00")
+      );
+      const newOwnerRep = DecimalMin(
+        new Prisma.Decimal(transaction.owner.reputationScore).add("0.1"),
+        new Prisma.Decimal("5.00")
+      );
 
-      // 4. Update user points & reputation
-      const pointsReward = 100;
-      
-      const newRequesterRep = DecimalMin(new Prisma.Decimal(transaction.requester.reputationScore).add("0.1"), new Prisma.Decimal("5.00"));
       await tx.user.update({
         where: { id: transaction.requesterId },
-        data: {
-          totalPoints: { increment: pointsReward },
-          reputationScore: newRequesterRep
-        }
+        data: { totalPoints: { increment: pointsReward }, reputationScore: newRequesterRep }
       });
-
-      const newOwnerRep = DecimalMin(new Prisma.Decimal(transaction.owner.reputationScore).add("0.1"), new Prisma.Decimal("5.00"));
       await tx.user.update({
         where: { id: transaction.ownerId },
-        data: {
-          totalPoints: { increment: pointsReward },
-          reputationScore: newOwnerRep
-        }
+        data: { totalPoints: { increment: pointsReward }, reputationScore: newOwnerRep }
       });
 
       return updatedTx;
     });
   }
-  async listTransactions(query: { userId?: string; role?: 'owner' | 'requester' }) {
-    const where: Prisma.MarketplaceTransactionWhereInput = {};
-    if (query.userId) {
-      if (query.role === 'owner') {
-        where.ownerId = query.userId;
-      } else if (query.role === 'requester') {
-        where.requesterId = query.userId;
-      } else {
-        where.OR = [
-          { ownerId: query.userId },
-          { requesterId: query.userId }
-        ];
-      }
-    }
+
+  async listTransactions(actor: AuthContext, role?: "owner" | "requester") {
+    const where: Prisma.MarketplaceTransactionWhereInput =
+      actor.role === "ADMIN" && !role
+        ? {}
+        : role === "owner"
+          ? { ownerId: actor.id }
+          : role === "requester"
+            ? { requesterId: actor.id }
+            : { OR: [{ ownerId: actor.id }, { requesterId: actor.id }] };
 
     return prisma.marketplaceTransaction.findMany({
       where,
@@ -357,9 +436,14 @@ export class MarketplaceService {
       orderBy: { createdAt: "desc" }
     });
   }
-}
 
-function DecimalMin(a: Prisma.Decimal, b: Prisma.Decimal): Prisma.Decimal {
-  return a.lessThan(b) ? a : b;
-}
+  private async requireUser(id: string) {
+    const user = await prisma.user.findUnique({ where: { id } });
+    if (!user) throw new HttpError(404, "User not found");
+  }
 
+  private async requireCategory(id: string) {
+    const category = await prisma.category.findUnique({ where: { id } });
+    if (!category) throw new HttpError(404, "Category not found");
+  }
+}
