@@ -13,6 +13,11 @@ enum UserRole {
   STUDENT
 }
 
+enum AuthProvider {
+  LOCAL
+  GOOGLE
+}
+
 enum Campus {
   MAIN
   ENGINEERING
@@ -112,18 +117,21 @@ enum HelpOfferStatus {
 }
 
 model User {
-  id              String   @id @default(cuid())
-  firstName       String   @db.VarChar(80)
-  lastName        String   @db.VarChar(80)
-  email           String   @unique @db.VarChar(255)
-  passwordHash    String   @db.VarChar(255)
-  imageUrl        String?  @db.VarChar(500)
-  campus          Campus   @default(OTHER)
-  reputationScore Decimal  @default(0) @db.Decimal(5, 2)
-  totalPoints     Int      @default(0)
-  role            UserRole @default(STUDENT)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  id              String       @id @default(cuid())
+  firstName       String       @db.VarChar(80)
+  lastName        String       @db.VarChar(80)
+  email           String       @unique @db.VarChar(255)
+  passwordHash    String?      @db.VarChar(255)
+  googleId        String?      @unique @db.VarChar(255)
+  authProvider    AuthProvider @default(LOCAL)
+  emailVerified   Boolean      @default(false)
+  imageUrl        String?      @db.VarChar(500)
+  campus          Campus       @default(OTHER)
+  reputationScore Decimal      @default(0) @db.Decimal(5, 2)
+  totalPoints     Int          @default(0)
+  role            UserRole     @default(STUDENT)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
 
   listings              Listing[]
   repairTickets         RepairTicket[]
@@ -141,6 +149,7 @@ model User {
   helpOffers            HelpOffer[]                   @relation("HelpHelper")
 
   @@index([campus])
+  @@index([googleId])
   @@map("users")
 }
 

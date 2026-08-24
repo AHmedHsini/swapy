@@ -161,3 +161,21 @@ All command scripts should be run from the root of the workspace using `pnpm`:
 | `pnpm prisma:migrate` | Sync PostgreSQL database schema with migration files |
 | `pnpm prisma:studio` | Open Prisma Studio database explorer |
 | `pnpm db:seed` | Seed categories, listings, users, and demo impact data |
+
+### Google Sign-In setup
+
+1. Open [Google Cloud Console](https://console.cloud.google.com/) → APIs & Services → Credentials.
+2. Create an **OAuth 2.0 Client ID** of type **Web application**.
+3. Add authorized JavaScript origins:
+   - `http://localhost:5173`
+   - your production frontend origin (e.g. `https://swapy.yourcampus.edu`)
+4. Copy the Client ID into `apps/backend/.env`:
+   ```bash
+   GOOGLE_CLIENT_ID="your-client-id.apps.googleusercontent.com"
+   # Optional: only allow university Google Workspace accounts
+   # GOOGLE_ALLOWED_HD="esprit.tn"
+   ```
+5. Restart the backend. The login page loads the Google button from `GET /api/auth/providers`.
+
+Google ID tokens are verified server-side with `google-auth-library`. New Google users are created as students; existing email accounts are securely linked when Google reports a verified email.
+

@@ -5,5 +5,9 @@ export const loginSchema = z.object({
   password: z.string().min(1)
 });
 
-export type LoginInput = z.infer<typeof loginSchema>;
+export const googleAuthSchema = z.object({
+  credential: z.string().min(20)
+});
 
+export type LoginInput = z.infer<typeof loginSchema>;
+export type GoogleAuthInput = z.infer<typeof googleAuthSchema>;

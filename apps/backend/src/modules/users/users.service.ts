@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { AuthProvider, UserRole } from "@prisma/client";
 
 import { HttpError } from "../../common/http-error.js";
 import { prisma } from "../../config/prisma.js";
@@ -21,7 +22,9 @@ export class UsersService {
         passwordHash,
         imageUrl: input.imageUrl,
         campus: input.campus,
-        role: input.role
+        role: UserRole.STUDENT,
+        authProvider: AuthProvider.LOCAL,
+        emailVerified: false
       }
     });
 

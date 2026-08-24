@@ -11,8 +11,9 @@ export function toPublicUser(user: User) {
     reputationScore: user.reputationScore,
     totalPoints: user.totalPoints,
     role: user.role,
+    authProvider: user.authProvider,
+    emailVerified: user.emailVerified,
     createdAt: user.createdAt,
     updatedAt: user.updatedAt
   };
 }
-
