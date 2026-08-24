@@ -5,6 +5,7 @@ import {
   AdminComplaintsPage,
   type UserFeedback, type Complaint,
 } from "./pages/feedback-complaints";
+import { CommunitySkillsContent } from "./pages/community-skills";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell,
@@ -18,7 +19,7 @@ import {
   BarChart2, ShieldCheck, LogOut, MessageCircle, Flag, ChevronRight,
 } from "lucide-react";
 
-type Page = "landing" | "login" | "dashboard" | "marketplace" | "tech-hub" | "product" | "repair" | "sustainability" | "profile" | "my-feedback" | "create-feedback" | "feedback-detail" | "my-complaints" | "create-complaint" | "complaint-detail" | "admin-complaints";
+type Page = "landing" | "login" | "dashboard" | "marketplace" | "tech-hub" | "product" | "repair" | "sustainability" | "profile" | "community" | "my-feedback" | "create-feedback" | "feedback-detail" | "my-complaints" | "create-complaint" | "complaint-detail" | "admin-complaints";
 type UserRole = "ADMIN" | "STUDENT";
 type AuthUser = {
   id: string;
@@ -180,9 +181,7 @@ const products = [
 ];
 
 const chatHistory = [
-  { role: "ai", text: "Hello! I am the Swapy AI Repair Assistant. Describe the issue or upload a photo of your device — I'll diagnose it instantly." },
-  { role: "user", text: "My Arduino Uno isn't being detected when I plug it in via USB." },
-  { role: "ai", text: "Diagnosed! Most likely causes:\n\n1. CH340 USB-Serial driver not installed on your OS\n2. Charge-only USB cable (no data lines)\n3. COM port conflict — check Device Manager\n\nEstimated fix cost: €0 — likely a software issue.\n\nWant me to walk you through the driver installation step by step?" },
+  { role: "ai", text: "Hello! I am the Swapy AI Repair Assistant. Describe your device issue and I'll diagnose it, estimate repair vs buy-new cost, and suggest campus helpers if needed." },
 ];
 
 const navItems = [
@@ -191,6 +190,7 @@ const navItems = [
   { icon: Cpu, label: "Tech Hub", page: "tech-hub" as Page },
   { icon: Wrench, label: "AI Repair", page: "repair" as Page },
   { icon: Leaf, label: "Sustainability", page: "sustainability" as Page },
+  { icon: Users, label: "Community", page: "community" as Page },
   { icon: MessageCircle, label: "My Feedback", page: "my-feedback" as Page },
   { icon: Flag, label: "My Complaints", page: "my-complaints" as Page },
 ];
@@ -1394,14 +1394,44 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
     }
   };
 
-  const send = () => {
-    if (!input.trim()) return;
-    setMsgs(m => [
-      ...m,
-      { role: "user", text: input },
-      { role: "ai", text: "Analyzing your issue... Based on your description, I recommend checking the power supply first, then inspecting the connection pins. Here is a step-by-step diagnosis:\n\n1. Verify power input voltage\n2. Check for visible damage on pins\n3. Test with a multimeter at 5V\n\nEstimated repair time: 15–30 minutes · Estimated cost: €0–€5" },
-    ]);
+  const [chatBusy, setChatBusy] = useState(false);
+
+  const send = async () => {
+    if (!input.trim() || chatBusy) return;
+    const userText = input.trim();
     setInput("");
+    setMsgs((m) => [...m, { role: "user", text: userText }]);
+    setChatBusy(true);
+    try {
+      const history = msgs
+        .filter((m) => m.role === "user" || m.role === "ai")
+        .map((m) => ({
+          role: (m.role === "ai" ? "assistant" : "user") as "assistant" | "user",
+          content: m.text,
+        }));
+      const data = await apiFetch<{
+        reply: string;
+        provider?: string;
+        estimatedRepairCost?: string;
+        estimatedReplacementCost?: string;
+        suggestedAction?: string;
+      }>("/repair/chat", {
+        method: "POST",
+        token: session.accessToken,
+        body: { message: userText, history },
+      });
+      const meta = [
+        data.provider === "llm" ? "LLM" : "Swapy AI",
+        data.estimatedRepairCost ? `repair €${data.estimatedRepairCost}` : null,
+        data.estimatedReplacementCost ? `new €${data.estimatedReplacementCost}` : null,
+        data.suggestedAction ? `suggest: ${data.suggestedAction}` : null,
+      ].filter(Boolean).join(" · ");
+      setMsgs((m) => [...m, { role: "ai", text: `${data.reply}${meta ? `\n\n_${meta}_` : ""}` }]);
+    } catch (err) {
+      setMsgs((m) => [...m, { role: "ai", text: err instanceof Error ? err.message : "Chat unavailable right now." }]);
+    } finally {
+      setChatBusy(false);
+    }
   };
 
   const prompts = [
@@ -1456,7 +1486,7 @@ const RepairPage = ({ nav, session }: { nav: (p: Page) => void; session: AuthSes
               <p className="text-white text-sm font-semibold">Swapy AI Repair</p>
               <p className="text-slate-400 text-xs flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block" />
-                Online · Powered by AI
+                {chatBusy ? "Thinking…" : "Online · Repair chatbot"}
               </p>
             </div>
           </div>
@@ -2024,6 +2054,11 @@ export default function App() {
     return <RepairPage nav={nav} session={session} />;
   }
   if (page === "sustainability") return <SustainabilityPage nav={nav} session={session!} />;
+  if (page === "community") return (
+    <AppLayout active="community" nav={nav} title="Community Skills">
+      <CommunitySkillsContent session={session!} />
+    </AppLayout>
+  );
   if (page === "my-feedback") return <MyFeedbackPage nav={nav} session={session!} onViewDetail={(fb) => { setFeedbackCtx(fb); nav("feedback-detail"); }} />;
   if (page === "create-feedback") return <CreateFeedbackPage nav={nav} session={session!} />;
   if (page === "feedback-detail") return <FeedbackDetailPage nav={nav} session={session!} feedback={feedbackCtx} onCreateComplaint={(fb) => { setFeedbackCtx(fb); nav("create-complaint"); }} />;

@@ -3,9 +3,11 @@ import { Router } from "express";
 import { asyncHandler } from "../../common/async-handler.js";
 import { authenticate } from "../../common/authenticate.js";
 import { validate } from "../../common/validate.js";
+import { LocalAiService } from "../ai/local-ai.service.js";
 import {
   idParamsSchema,
   listRepairTicketsQuerySchema,
+  repairChatSchema,
   submitRepairTicketSchema,
   updateRepairStatusSchema,
   type ListRepairTicketsQuery
@@ -14,8 +16,18 @@ import { RepairService } from "./repair.service.js";
 
 export const repairRouter = Router();
 const repairService = new RepairService();
+const aiService = new LocalAiService();
 
 repairRouter.use(authenticate);
+
+repairRouter.post(
+  "/chat",
+  validate(repairChatSchema),
+  asyncHandler(async (req, res) => {
+    const result = await aiService.chat(req.body);
+    res.json(result);
+  })
+);
 
 repairRouter.post(
   "/tickets",

@@ -14,6 +14,17 @@ export type CostPrediction = {
   replacementCost: Prisma.Decimal;
 };
 
+export type ChatResult = {
+  reply: string;
+  difficulty?: "low" | "medium" | "high";
+  safetyNotes: string[];
+  estimatedRepairCost?: string;
+  estimatedResaleValue?: string;
+  estimatedReplacementCost?: string;
+  suggestedAction?: "repair" | "exchange" | "donate" | "replace" | "ask_helper";
+  provider: "rules" | "llm";
+};
+
 export class LocalAiService {
   async analyzeRepair(deviceName: string, problemDescription: string): Promise<RepairAdvice> {
     try {
@@ -115,5 +126,41 @@ export class LocalAiService {
     }
 
     return { repairCost, resaleValue, replacementCost };
+  }
+
+  async chat(input: {
+    message: string;
+    history?: Array<{ role: "user" | "assistant" | "system"; content: string }>;
+    deviceHint?: string;
+  }): Promise<ChatResult> {
+    try {
+      const response = await fetch(`${env.aiServiceUrl}/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          message: input.message,
+          history: input.history ?? [],
+          deviceHint: input.deviceHint
+        })
+      });
+      if (response.ok) {
+        return (await response.json()) as ChatResult;
+      }
+    } catch {
+      console.warn("AI chat unavailable, falling back to local reply.");
+    }
+
+    const advice = await this.analyzeRepair(input.deviceHint ?? "device", input.message);
+    const costs = await this.predictCost(input.deviceHint ?? "device", input.message);
+    return {
+      reply: `${advice.recommendation}\n\nDifficulty: ${advice.difficulty}\nEst. repair €${costs.repairCost} vs buy new €${costs.replacementCost}\nSafety: ${advice.safetyNotes.join(" ")}`,
+      difficulty: advice.difficulty,
+      safetyNotes: advice.safetyNotes,
+      estimatedRepairCost: costs.repairCost.toString(),
+      estimatedResaleValue: costs.resaleValue.toString(),
+      estimatedReplacementCost: costs.replacementCost.toString(),
+      suggestedAction: "repair",
+      provider: "rules"
+    };
   }
 }

@@ -1,6 +1,7 @@
 import { Router } from "express";
 
 import { authRouter } from "./modules/auth/auth.router.js";
+import { communityRouter } from "./modules/community/community.router.js";
 import { complaintRouter } from "./modules/complaint/complaint.router.js";
 import { feedbackRouter } from "./modules/feedback/feedback.router.js";
 import { healthRouter } from "./modules/health/health.router.js";
@@ -16,6 +17,7 @@ routes.use("/auth", authRouter);
 routes.use("/users", usersRouter);
 routes.use("/marketplace", marketplaceRouter);
 routes.use("/repair", repairRouter);
+routes.use("/community", communityRouter);
 routes.use("/sustainability", sustainabilityRouter);
 routes.use("/feedback", feedbackRouter);
 routes.use("/complaints", complaintRouter);

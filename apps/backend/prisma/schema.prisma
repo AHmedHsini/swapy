@@ -89,6 +89,28 @@ enum ComplaintStatus {
   ANSWERED
 }
 
+enum SkillLevel {
+  BEGINNER
+  INTERMEDIATE
+  ADVANCED
+  EXPERT
+}
+
+enum HelpRequestStatus {
+  OPEN
+  MATCHED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+
+enum HelpOfferStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
 model User {
   id              String   @id @default(cuid())
   firstName       String   @db.VarChar(80)
@@ -114,6 +136,9 @@ model User {
   sentFeedbacks         UserFeedback[]                @relation("FeedbackSender")
   receivedFeedbacks     UserFeedback[]                @relation("FeedbackReceiver")
   complaints            Complaint[]
+  userSkills            UserSkill[]
+  helpRequests          HelpRequest[]                 @relation("HelpRequester")
+  helpOffers            HelpOffer[]                   @relation("HelpHelper")
 
   @@index([campus])
   @@map("users")
@@ -323,4 +348,76 @@ model Complaint {
   @@index([userId])
   @@index([status])
   @@map("complaints")
+}
+
+model Skill {
+  id        String   @id @default(cuid())
+  name      String   @unique @db.VarChar(120)
+  slug      String   @unique @db.VarChar(140)
+  category  String   @db.VarChar(80)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  userSkills   UserSkill[]
+  helpRequests HelpRequest[]
+
+  @@map("skills")
+}
+
+model UserSkill {
+  id          String     @id @default(cuid())
+  userId      String
+  skillId     String
+  level       SkillLevel @default(INTERMEDIATE)
+  bio         String?
+  isAvailable Boolean    @default(true)
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill Skill @relation(fields: [skillId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, skillId])
+  @@index([skillId])
+  @@index([isAvailable])
+  @@map("user_skills")
+}
+
+model HelpRequest {
+  id          String            @id @default(cuid())
+  userId      String
+  skillId     String?
+  title       String            @db.VarChar(160)
+  description String
+  location    String?           @db.VarChar(160)
+  status      HelpRequestStatus @default(OPEN)
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  requester User        @relation("HelpRequester", fields: [userId], references: [id], onDelete: Cascade)
+  skill     Skill?      @relation(fields: [skillId], references: [id], onDelete: SetNull)
+  offers    HelpOffer[]
+
+  @@index([userId])
+  @@index([skillId])
+  @@index([status])
+  @@map("help_requests")
+}
+
+model HelpOffer {
+  id            String          @id @default(cuid())
+  helpRequestId String
+  helperId      String
+  message       String
+  status        HelpOfferStatus @default(PENDING)
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  helpRequest HelpRequest @relation(fields: [helpRequestId], references: [id], onDelete: Cascade)
+  helper      User        @relation("HelpHelper", fields: [helperId], references: [id], onDelete: Cascade)
+
+  @@unique([helpRequestId, helperId])
+  @@index([helperId])
+  @@index([status])
+  @@map("help_offers")
 }

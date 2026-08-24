@@ -8,6 +8,8 @@
   SustainabilityAction,
   TransactionStatus,
   TransactionType,
+  SkillLevel,
+  HelpRequestStatus,
 } from "@prisma/client";
 import { PrismaPg } from "@prisma/adapter-pg";
 import bcrypt from "bcryptjs";
@@ -23,6 +25,10 @@ const prisma = new PrismaClient({ adapter } as ConstructorParameters<typeof Pris
 async function main() {
   console.log("Seeding Swapy Campus database...");
 
+  await prisma.helpOffer.deleteMany();
+  await prisma.helpRequest.deleteMany();
+  await prisma.userSkill.deleteMany();
+  await prisma.skill.deleteMany();
   await prisma.complaint.deleteMany();
   await prisma.userFeedback.deleteMany();
   await prisma.sustainabilityImpactEvent.deleteMany();
@@ -314,6 +320,99 @@ async function main() {
   });
 
   console.log("Demo transactions and impact events created.");
+
+  const soldering = await prisma.skill.create({
+    data: { name: "Soldering", slug: "soldering", category: "Electronics" },
+  });
+  const coding = await prisma.skill.create({
+    data: { name: "Debugging / Coding", slug: "debugging-coding", category: "Software" },
+  });
+  const printing = await prisma.skill.create({
+    data: { name: "3D Printing", slug: "3d-printing", category: "Fabrication" },
+  });
+  const circuit = await prisma.skill.create({
+    data: { name: "Circuit Design", slug: "circuit-design", category: "Electronics" },
+  });
+  const laptopRepair = await prisma.skill.create({
+    data: { name: "Laptop Repair", slug: "laptop-repair", category: "Hardware" },
+  });
+
+  await prisma.userSkill.createMany({
+    data: [
+      {
+        userId: sarah.id,
+        skillId: soldering.id,
+        level: SkillLevel.EXPERT,
+        bio: "Can reflow SMD and through-hole for Arduino kits.",
+        isAvailable: true,
+      },
+      {
+        userId: sarah.id,
+        skillId: circuit.id,
+        level: SkillLevel.ADVANCED,
+        bio: "Helps with sensor wiring and breadboard debugging.",
+        isAvailable: true,
+      },
+      {
+        userId: alex.id,
+        skillId: coding.id,
+        level: SkillLevel.ADVANCED,
+        bio: "Python/C++ help for embedded projects.",
+        isAvailable: true,
+      },
+      {
+        userId: emma.id,
+        skillId: printing.id,
+        level: SkillLevel.INTERMEDIATE,
+        bio: "Campus makerspace access — PLA prints overnight.",
+        isAvailable: true,
+      },
+      {
+        userId: michael.id,
+        skillId: laptopRepair.id,
+        level: SkillLevel.INTERMEDIATE,
+        bio: "Thermal paste, fan swaps, SSD upgrades.",
+        isAvailable: true,
+      },
+    ],
+  });
+
+  const helpReq = await prisma.helpRequest.create({
+    data: {
+      userId: alex.id,
+      skillId: soldering.id,
+      title: "Need help soldering a motor driver",
+      description: "My L298N module joints keep cracking. Looking for someone with a good iron to rework it this week.",
+      location: "Engineering Lab 2",
+      status: HelpRequestStatus.OPEN,
+    },
+  });
+
+  await prisma.helpRequest.create({
+    data: {
+      userId: emma.id,
+      skillId: laptopRepair.id,
+      title: "Laptop fan is screaming under load",
+      description: "Dell XPS gets very loud after 10 minutes of compiling. Need someone to open and clean/replace the fan.",
+      location: "Library commons",
+      status: HelpRequestStatus.OPEN,
+    },
+  });
+
+  await prisma.helpOffer.create({
+    data: {
+      helpRequestId: helpReq.id,
+      helperId: sarah.id,
+      message: "I can help Thursday evening in Lab 2 — bring flux and the board.",
+    },
+  });
+
+  await prisma.helpRequest.update({
+    where: { id: helpReq.id },
+    data: { status: HelpRequestStatus.MATCHED },
+  });
+
+  console.log("Skills and community help data created.");
   console.log("Database seeded successfully!");
   console.log("Login: sarah.chen@campus.edu / password123 (or admin@campus.edu)");
 }

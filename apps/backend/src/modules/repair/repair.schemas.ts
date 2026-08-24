@@ -19,6 +19,21 @@ export const listRepairTicketsQuerySchema = z.object({
   status: z.nativeEnum(RepairTicketStatus).optional()
 });
 
+export const repairChatSchema = z.object({
+  message: z.string().trim().min(1).max(2000),
+  deviceHint: z.string().trim().max(160).optional(),
+  history: z
+    .array(
+      z.object({
+        role: z.enum(["user", "assistant", "system"]),
+        content: z.string().trim().min(1).max(4000)
+      })
+    )
+    .max(20)
+    .optional()
+});
+
 export type SubmitRepairTicketInput = z.infer<typeof submitRepairTicketSchema>;
 export type ListRepairTicketsQuery = z.infer<typeof listRepairTicketsQuerySchema>;
+export type RepairChatInput = z.infer<typeof repairChatSchema>;
 
